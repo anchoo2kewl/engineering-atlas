@@ -21,6 +21,7 @@ async function demoApi(path,options){
  const u=new URL(path,location.origin),p=u.pathname,q=u.searchParams;
  if(p==='/api/me')return {member:{name:'Demo visitor',email:'Synthetic workspace',admin:false},csrf:''};
  if(p==='/api/summary')return fixtureSummary();
+ if(p.startsWith('/api/source/'))return{available:false,reason:'The synthetic demo contains example evidence, not a real source checkout.'};
  if(p.startsWith('/api/node/')){let id=decodeURIComponent(p.slice(10));return{node:fixture.nodes.find(n=>n.id===id),edges:fixture.edges.filter(e=>e.from===id||e.to===id)};}
  if(p==='/api/subgraph'){
   let nodes=fixture.nodes.filter(n=>!['release'].includes(n.kind));
@@ -81,7 +82,7 @@ async function releaseHtml(){const r=await api('/api/milestones?'+new URLSearchP
 async function search(){const request=++searchId;const q=$('#search')?.value||'',kind=$('#kind')?.value||'';const at=renderId;const r=await api('/api/nodes?'+new URLSearchParams({q,kind,project,limit:100}));if(at!==renderId||request!==searchId)return;$('#search-results').innerHTML=results(r.nodes)+`<div class="count-note">${fmt(r.nodes.length)} displayed results${q?' · Search uses up to 100 ranked candidates':''}. Narrow the query or select a type to inspect more.</div>`;}
 async function inspect(id,revision=summary.revision){
  try{const {node:n,edges}=await api('/api/node/'+encodeURIComponent(id)+'?revision='+encodeURIComponent(revision));if(!n)throw new Error('Evidence not found');
-  $('#detail-body').innerHTML=`<span class="kind">${h(n.kind)}</span><h2>${h(n.label)}</h2><pre>${h(n.description)}</pre><dl class="facts">${[['Project',n.evidence.source],['Plane',n.plane],['Basis',n.basis],['Analyzer',n.evidence.analyzer],['Revision',n.evidence.revision],['Location',n.evidence.locator],['SHA-256',n.evidence.digest]].map(([k,v])=>`<dt>${h(k)}</dt><dd>${h(v)}</dd>`).join('')}</dl>${Object.keys(n.properties).length?`<details><summary>Source properties</summary><pre>${h(JSON.stringify(n.properties,null,2))}</pre></details>`:''}<p class="muted">${fmt(edges.length)} connections shown, up to 200.</p><div class="actions"><button class="button primary" data-expand="${h(n.id)}" data-revision="${h(revision)}">Expand connections</button><button class="button secondary" data-target="${h(n.id)}" data-revision="${h(revision)}" data-label="${h(n.label)}">Add to scenario</button></div><div class="actions">${edges.slice(0,20).map(e=>`<button class="chip" data-node="${h(e.from===id?e.to:e.from)}" data-revision="${h(revision)}">${h(e.kind)} · ${h(short(e.from===id?e.to:e.from))}</button>`).join('')}</div>`;
+  $('#detail-body').innerHTML=`<span class="kind">${h(n.kind)}</span><h2>${h(n.label)}</h2><pre>${h(n.description)}</pre><dl class="facts">${[['Project',n.evidence.source],['Plane',n.plane],['Basis',n.basis],['Analyzer',n.evidence.analyzer],['Revision',n.evidence.revision],['Location',n.evidence.locator],['SHA-256',n.evidence.digest]].map(([k,v])=>`<dt>${h(k)}</dt><dd>${h(v)}</dd>`).join('')}</dl>${Object.keys(n.properties).length?`<details><summary>Source properties</summary><pre>${h(JSON.stringify(n.properties,null,2))}</pre></details>`:''}<p class="muted">${fmt(edges.length)} connections shown, up to 200.</p><div class="actions"><button class="button primary" data-expand="${h(n.id)}" data-revision="${h(revision)}">Expand connections</button><button class="button secondary" data-source="${h(n.id)}" data-revision="${h(revision)}">Read source excerpt</button><button class="button secondary" data-target="${h(n.id)}" data-revision="${h(revision)}" data-label="${h(n.label)}">Add to scenario</button></div><div id="source-excerpt"></div><div class="actions">${edges.slice(0,20).map(e=>`<button class="chip" data-node="${h(e.from===id?e.to:e.from)}" data-revision="${h(revision)}">${h(e.kind)} · ${h(short(e.from===id?e.to:e.from))}</button>`).join('')}</div>`;
   if(!$('#detail').open)$('#detail').showModal();
  }catch(e){message(e);}
 }
@@ -110,6 +111,7 @@ document.addEventListener('submit',async e=>{
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b)return;
  try{
+  if(b.dataset.source){const r=await api('/api/source/'+encodeURIComponent(b.dataset.source)+'?revision='+encodeURIComponent(b.dataset.revision||summary.revision));$('#source-excerpt').innerHTML=r.available?`<h3>Source excerpt</h3><p class="muted">${h(r.source.label)} · ${r.source.properties.redacted_lines||0} redacted lines · ${r.source.properties.truncated_lines||0} truncated lines</p><pre>${h(r.source.description)}</pre>`:`<p class="notice">${h(r.reason)}</p>`;}
   if(b.dataset.node)await inspect(b.dataset.node,b.dataset.revision||summary.revision);
   if(b.dataset.project){project=b.dataset.project;$('#project').value=project;await show('architecture');}
   if(b.dataset.expand){$('#detail').close();if(tab!=='architecture')await show('architecture');await loadGraph(b.dataset.expand,b.dataset.revision||summary.revision);}
@@ -120,18 +122,24 @@ document.addEventListener('click',async e=>{
   if(b.id==='next-releases'){releaseOffset+=100;$('#view').innerHTML=await releaseHtml();}
   if(b.dataset.revokeToken){await api('/api/tokens/'+b.dataset.revokeToken+'/revoke',{method:'POST'});await tokenList();}
   if(b.id==='create-token'){const r=await api('/api/token',{method:'POST'});$('#detail-body').innerHTML=`<h2>Read-only API token</h2><p>${h(r.notice)} Expires ${h(date(r.expires*1000))}.</p><pre>${h(r.token)}</pre><p class="muted">Keep this token private. It remains active after sign-out. Revoke it from Your API tokens. Access also ends when membership is removed.</p>`;$('#detail').showModal();await tokenList();}
-  if(b.id==='export-graph'){const g=await api('/api/export');const url=URL.createObjectURL(new Blob([JSON.stringify(g)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='atlas-snapshot.json';a.click();URL.revokeObjectURL(url);}
+  if(b.id==='export-graph'){const a=document.createElement('a');a.href=demo?'/demo/graph':'/api/export?revision='+encodeURIComponent(summary.revision);a.download=demo?'atlas-demo.json':'atlas-snapshot.json.zst';a.click();}
   if(b.dataset.compare){const r=await api('/api/diff?base='+encodeURIComponent(b.dataset.compare));$('#comparison').innerHTML=panel('Snapshot comparison',`<div class="panel-body"><p>${fmt(r.counts.added)} added · ${fmt(r.counts.removed)} removed · ${fmt(r.counts.changed)} changed nodes · ${fmt(r.counts.edges_added)} added, ${fmt(r.counts.edges_removed)} removed, ${fmt(r.counts.edges_changed)} changed relationships</p></div>`+results([...r.added,...r.changed],r.candidate)+results(r.removed,r.base),'First 100 records in each group.');}
   if(b.dataset.activate){if(!confirm('Activate this knowledge snapshot? This does not change the source product.'))return;await api('/api/activate/'+b.dataset.activate,{method:'POST'});targets.clear();targetRevision=null;await initialize();await show('history');}
  }catch(x){message(x);}
 });
 $('#logout').addEventListener('click',async()=>{try{await api('/auth/logout',{method:'POST'});location.assign('/');}catch(e){message(e);}});
+function renderProfile(){
+ const m=viewer.member;$('#profile').innerHTML=`${m.picture?`<img class="avatar" src="${h(m.picture)}" alt="">`:`<span class="avatar">${h(m.name?.slice(0,1)||'A')}</span>`}<span>${h(m.name)}<br><small>${h(m.email)}</small></span>`;
+}
+async function refreshIdentity(){if(demo||document.visibilityState!=='visible')return;try{viewer=await api('/api/me');renderProfile();}catch(e){message(e);}}
+setInterval(refreshIdentity,60000);
+document.addEventListener('visibilitychange',refreshIdentity);
 async function initialize(){
  if(demo&&!fixture){const r=await fetch('/demo/graph');if(!r.ok)throw new Error('Demo unavailable');fixture=await r.json();}
  viewer=await api('/api/me');summary=await api('/api/summary');
  $('#workspace-name').textContent=summary.title;$('#mode').textContent=demo?'Synthetic demo':'Company workspace';$('#revision').textContent='BASELINE '+short(summary.revision)+' · '+date(summary.captured_at);
  $('#project').innerHTML='<option value="">All projects</option>'+summary.projects.map(p=>`<option value="${h(p.evidence.source)}">${h(p.label)}</option>`).join('');$('#project').value=project;
- const m=viewer.member;$('#profile').innerHTML=`${m.picture?`<img class="avatar" src="${h(m.picture)}" alt="">`:`<span class="avatar">${h(m.name?.slice(0,1)||'A')}</span>`}<span>${h(m.name)}<br><small>${h(m.email)}</small></span>`;
+ renderProfile();
  $('#logout').classList.toggle('hidden',demo);$('#sign-in').classList.toggle('hidden',!demo);
  if(demo){$('#banner').textContent='PUBLIC DEMO · Orbit is a synthetic product. This workspace contains no company architecture data.';$('#banner').classList.remove('hidden');}
 }

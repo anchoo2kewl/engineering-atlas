@@ -46,6 +46,7 @@ struct Login {
     nonce: String,
     verifier: String,
     expires: u64,
+    next: String,
 }
 
 #[derive(Deserialize)]
@@ -200,6 +201,11 @@ impl Auth {
             .error_for_status()?
             .json()
             .await?;
+        let rows = self.directory_members(page)?;
+        *self.roster.lock().await = Some((Instant::now(), rows));
+        Ok(())
+    }
+    fn directory_members(&self, page: DirectoryPage) -> Result<Vec<Member>> {
         ensure!(
             page.pagination.total_pages == 1,
             "directory pagination requires a complete export"
@@ -232,8 +238,7 @@ impl Auth {
                 admin: row.groups.contains(&self.admin_group),
             });
         }
-        *self.roster.lock().await = Some((Instant::now(), rows));
-        Ok(())
+        Ok(rows)
     }
 }
 
@@ -299,7 +304,24 @@ fn set_cookie(name: &str, value: &str, seconds: u64) -> HeaderValue {
     .expect("URL-safe cookie")
 }
 
-pub async fn login(State(state): State<Shared>) -> Response {
+#[derive(Deserialize)]
+pub struct LoginRequest {
+    next: Option<String>,
+}
+
+pub fn safe_next(value: &str) -> String {
+    if value.len() <= 2048
+        && (value == "/workspace" || value.starts_with("/workspace?"))
+        && !value.contains('\\')
+        && !value.chars().any(char::is_control)
+    {
+        value.into()
+    } else {
+        "/workspace".into()
+    }
+}
+
+pub async fn login(State(state): State<Shared>, Query(q): Query<LoginRequest>) -> Response {
     let Some(auth) = &state.auth else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -326,13 +348,22 @@ pub async fn login(State(state): State<Shared>) -> Response {
         ]);
         let mut pending = auth.logins.lock().await;
         pending.retain(|_, p| p.expires > now());
-        ensure!(pending.len() < 1000, "too many pending logins");
+        if pending.len() >= 1000 {
+            let oldest = pending
+                .iter()
+                .min_by_key(|(_, p)| p.expires)
+                .map(|(id, _)| id.clone());
+            if let Some(id) = oldest {
+                pending.remove(&id);
+            }
+        }
         pending.insert(
             hash(state_id.as_bytes()),
             Login {
                 nonce,
                 verifier,
                 expires: now() + 600,
+                next: safe_next(q.next.as_deref().unwrap_or("/workspace")),
             },
         );
         let mut response = Redirect::to(url.as_str()).into_response();
@@ -449,10 +480,8 @@ pub async fn callback(
         let binding = (member.uid.clone(), member.email.clone());
         if let Some(existing) = state.store.get::<(String, String)>(&binding_key)? {
             ensure!(existing.0 == binding.0, "identity binding changed");
-            state.store.put(&binding_key, &binding)?;
-        } else {
-            state.store.put(&binding_key, &binding)?;
         }
+        state.store.put(&binding_key, &binding)?;
         let session = Session {
             issuer: auth.issuer.clone(),
             subject: claims.sub,
@@ -465,7 +494,7 @@ pub async fn callback(
         state
             .store
             .put(&format!("session:{}", hash(raw.as_bytes())), &session)?;
-        let mut response = Redirect::to("/workspace").into_response();
+        let mut response = Redirect::to(&pending.next).into_response();
         response
             .headers_mut()
             .append(header::SET_COOKIE, set_cookie("session", &raw, 43200));
@@ -567,7 +596,17 @@ pub async fn require(State(state): State<Shared>, mut request: Request, next: Ne
             next.run(request).await
         }
         Err(_) if request.uri().path() == "/workspace" => {
-            Redirect::to("/auth/login").into_response()
+            let target = safe_next(
+                request
+                    .uri()
+                    .path_and_query()
+                    .map(|p| p.as_str())
+                    .unwrap_or("/workspace"),
+            );
+            let query = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("next", &target)
+                .finish();
+            Redirect::to(&format!("/auth/login?{query}")).into_response()
         }
         Err(_) => (
             StatusCode::UNAUTHORIZED,
@@ -607,229 +646,5 @@ pub fn admin(v: &Viewer) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::{body::Body, http::Request};
-    use tower::ServiceExt;
-
-    async fn fixture() -> (Shared, tempfile::TempDir, Vec<(String, Session)>) {
-        let dir = tempfile::tempdir().unwrap();
-        let store = crate::store::Store::open(&dir.path().join("atlas.redb")).unwrap();
-        let graph: crate::model::Graph =
-            serde_json::from_str(include_str!("../examples/demo.json")).unwrap();
-        store.import(&graph).unwrap();
-        let mut people = Vec::new();
-        let mut sessions = Vec::new();
-        for i in 0..5 {
-            let member = Member {
-                uid: format!("uid-{i}"),
-                email: format!("member{i}@example.com"),
-                name: format!("Member {i}"),
-                picture: String::new(),
-                admin: i == 0,
-            };
-            let raw = random();
-            let session = Session {
-                issuer: "https://sso.example.com/".into(),
-                subject: format!("subject-{i}"),
-                uid: member.uid.clone(),
-                email: member.email.clone(),
-                expires: now() + 600,
-                csrf: random(),
-            };
-            store
-                .put(&format!("session:{}", hash(raw.as_bytes())), &session)
-                .unwrap();
-            people.push(member);
-            sessions.push((raw, session));
-        }
-        let auth = Arc::new(Auth {
-            origin: "https://engineering.example.com".into(),
-            issuer: "https://sso.example.com/".into(),
-            client_id: "test".into(),
-            secret: String::new(),
-            directory: "https://sso.example.com/api".into(),
-            directory_token: String::new(),
-            domain: "example.com".into(),
-            member_group: "members".into(),
-            admin_group: "admins".into(),
-            avatar_origin: "https://hub.example.com".into(),
-            client: reqwest::Client::new(),
-            logins: Mutex::new(HashMap::new()),
-            roster: Mutex::new(Some((Instant::now(), people))),
-        });
-        (crate::App::new(store, Some(auth)).unwrap(), dir, sessions)
-    }
-
-    #[tokio::test]
-    async fn all_five_members_can_read_and_only_current_admin_can_activate() {
-        let (state, _dir, sessions) = fixture().await;
-        let revision = state.store.get::<String>("latest").unwrap().unwrap();
-        for (i, (raw, session)) in sessions.iter().enumerate() {
-            let app = crate::router(state.clone());
-            let request = Request::builder()
-                .uri("/api/summary")
-                .header(header::COOKIE, format!("__Host-atlas-session={raw}"))
-                .body(Body::empty())
-                .unwrap();
-            assert_eq!(
-                app.clone().oneshot(request).await.unwrap().status(),
-                StatusCode::OK
-            );
-            let request = Request::builder()
-                .method("POST")
-                .uri(format!("/api/activate/{revision}"))
-                .header(header::COOKIE, format!("__Host-atlas-session={raw}"))
-                .header(header::ORIGIN, "https://engineering.example.com")
-                .header("x-atlas-csrf", &session.csrf)
-                .body(Body::empty())
-                .unwrap();
-            assert_eq!(
-                app.oneshot(request).await.unwrap().status(),
-                if i == 0 {
-                    StatusCode::OK
-                } else {
-                    StatusCode::FORBIDDEN
-                }
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn revoked_members_stale_roster_and_cross_site_writes_are_refused() {
-        let (state, _dir, sessions) = fixture().await;
-        let (raw, session) = &sessions[0];
-        let app = crate::router(state.clone());
-        let request = Request::builder()
-            .method("POST")
-            .uri("/api/token")
-            .header(header::COOKIE, format!("__Host-atlas-session={raw}"))
-            .header(header::ORIGIN, "https://evil.example")
-            .header("x-atlas-csrf", &session.csrf)
-            .body(Body::empty())
-            .unwrap();
-        assert_eq!(
-            app.clone().oneshot(request).await.unwrap().status(),
-            StatusCode::FORBIDDEN
-        );
-        let request = Request::builder()
-            .uri("/api/summary")
-            .header(header::COOKIE, format!("__Host-atlas-session={raw}"))
-            .header("x-atlas-revision", "outdated")
-            .body(Body::empty())
-            .unwrap();
-        assert_eq!(
-            app.clone().oneshot(request).await.unwrap().status(),
-            StatusCode::CONFLICT
-        );
-        let auth = state.auth.as_ref().unwrap();
-        *auth.roster.lock().await = Some((Instant::now(), Vec::new()));
-        let request = Request::builder()
-            .uri("/api/summary")
-            .header(header::COOKIE, format!("__Host-atlas-session={raw}"))
-            .body(Body::empty())
-            .unwrap();
-        assert_eq!(
-            app.clone().oneshot(request).await.unwrap().status(),
-            StatusCode::UNAUTHORIZED
-        );
-        *auth.roster.lock().await = Some((Instant::now() - Duration::from_secs(61), Vec::new()));
-        assert!(auth.members().await.is_err());
-    }
-
-    #[tokio::test]
-    async fn historical_evidence_and_edge_only_changes_remain_visible() {
-        let (state, _dir, sessions) = fixture().await;
-        let original = state.store.get::<String>("latest").unwrap().unwrap();
-        let mut graph = state.store.graph(&original).unwrap();
-        graph.edges.pop();
-        let candidate = state.store.import(&graph).unwrap();
-        let app = crate::router(state.clone());
-        let raw = &sessions[0].0;
-        let request = Request::builder()
-            .uri(format!("/api/diff?base={original}&candidate={candidate}"))
-            .header(header::COOKIE, format!("__Host-atlas-session={raw}"))
-            .body(Body::empty())
-            .unwrap();
-        let response = app.clone().oneshot(request).await.unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = axum::body::to_bytes(response.into_body(), 100000)
-            .await
-            .unwrap();
-        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(value["counts"]["edges_removed"], 1);
-        let request = Request::builder()
-            .uri(format!("/api/node/identity?revision={original}"))
-            .header(header::COOKIE, format!("__Host-atlas-session={raw}"))
-            .body(Body::empty())
-            .unwrap();
-        let response = app.oneshot(request).await.unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = axum::body::to_bytes(response.into_body(), 100000)
-            .await
-            .unwrap();
-        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(value["revision"], original);
-    }
-    #[tokio::test]
-    async fn personal_tokens_are_read_only_and_can_be_revoked() {
-        let (state, _dir, sessions) = fixture().await;
-        let (raw, session) = &sessions[0];
-        let app = crate::router(state.clone());
-        let request = Request::builder()
-            .method("POST")
-            .uri("/api/token")
-            .header(header::COOKIE, format!("__Host-atlas-session={raw}"))
-            .header(header::ORIGIN, "https://engineering.example.com")
-            .header("x-atlas-csrf", &session.csrf)
-            .body(Body::empty())
-            .unwrap();
-        let response = app.clone().oneshot(request).await.unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = axum::body::to_bytes(response.into_body(), 10000)
-            .await
-            .unwrap();
-        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        let token = value["token"].as_str().unwrap();
-        let request = Request::builder()
-            .uri("/api/summary")
-            .header(header::AUTHORIZATION, format!("Bearer {token}"))
-            .body(Body::empty())
-            .unwrap();
-        assert_eq!(
-            app.clone().oneshot(request).await.unwrap().status(),
-            StatusCode::OK
-        );
-        let request = Request::builder()
-            .method("POST")
-            .uri("/api/token")
-            .header(header::AUTHORIZATION, format!("Bearer {token}"))
-            .body(Body::empty())
-            .unwrap();
-        assert_eq!(
-            app.clone().oneshot(request).await.unwrap().status(),
-            StatusCode::FORBIDDEN
-        );
-        let request = Request::builder()
-            .method("POST")
-            .uri(format!("/api/tokens/{}/revoke", hash(token.as_bytes())))
-            .header(header::COOKIE, format!("__Host-atlas-session={raw}"))
-            .header(header::ORIGIN, "https://engineering.example.com")
-            .header("x-atlas-csrf", &session.csrf)
-            .body(Body::empty())
-            .unwrap();
-        assert_eq!(
-            app.clone().oneshot(request).await.unwrap().status(),
-            StatusCode::OK
-        );
-        let request = Request::builder()
-            .uri("/api/summary")
-            .header(header::AUTHORIZATION, format!("Bearer {token}"))
-            .body(Body::empty())
-            .unwrap();
-        assert_eq!(
-            app.oneshot(request).await.unwrap().status(),
-            StatusCode::UNAUTHORIZED
-        );
-    }
-}
+#[path = "auth_tests.rs"]
+mod tests;

@@ -91,6 +91,14 @@ impl Graph {
             self.nodes.len() <= 500_000 && self.edges.len() <= 2_000_000,
             "graph too large"
         );
+        ensure!(
+            self.gaps.len() <= 1000
+                && self
+                    .gaps
+                    .iter()
+                    .all(|g| g.scope.len() <= 512 && g.description.len() <= 4096),
+            "gap records too large"
+        );
         let mut ids = HashSet::new();
         for n in &self.nodes {
             ensure!(

@@ -6,7 +6,7 @@ use axum::{
 };
 use engineering_atlas::{
     App,
-    auth::{avatar, company_email},
+    auth::{avatar, company_email, safe_next},
     model::{Graph, Proposal, analyze},
     router,
     search::Search,
@@ -153,6 +153,7 @@ async fn private_data_is_closed_without_sso_and_demo_is_synthetic() {
         "/api/summary",
         "/api/nodes?q=identity",
         "/api/subgraph",
+        "/api/source/identity",
         "/api/evidence?q=membership",
         "/api/milestones",
         "/api/export",
@@ -207,4 +208,47 @@ async fn private_data_is_closed_without_sso_and_demo_is_synthetic() {
         assert_eq!(r.status(), StatusCode::OK, "{path}");
     }
     assert!(Path::new("LICENSE").exists());
+}
+
+#[test]
+fn sign_in_preserves_only_local_workspace_deep_links() {
+    assert_eq!(
+        safe_next("/workspace?view=releases"),
+        "/workspace?view=releases"
+    );
+    for target in [
+        "https://evil.example/",
+        "//evil.example/",
+        "/workspace/../auth",
+        "/workspace?x=\r\nLocation: evil",
+        "/workspace\\evil",
+        "/workspace?x=\0",
+        "/workspace?x=\t",
+    ] {
+        assert_eq!(safe_next(target), "/workspace");
+    }
+}
+
+#[test]
+fn online_backup_is_a_consistent_snapshot_and_keeps_private_permissions() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("live.redb")).unwrap();
+    let original = store.import(&graph()).unwrap();
+    store.put("test:private", &"private value").unwrap();
+    let backup_path = dir.path().join("backup.redb");
+    store.backup(&backup_path).unwrap();
+    let restored = Store::open(&backup_path).unwrap();
+    assert_eq!(
+        restored.graph("latest").unwrap().digest().unwrap(),
+        original
+    );
+    assert_eq!(
+        restored.get::<String>("test:private").unwrap().unwrap(),
+        "private value"
+    );
+    store.put("test:private", &"new value").unwrap();
+    assert_eq!(
+        restored.get::<String>("test:private").unwrap().unwrap(),
+        "private value"
+    );
 }

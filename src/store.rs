@@ -1,4 +1,6 @@
 use std::io::Write;
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
@@ -23,10 +25,12 @@ pub struct Revision {
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
-        if let Some(parent) = path.parent() {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent)?;
         }
         let store = Self(Database::create(path)?);
+        #[cfg(unix)]
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
         let tx = store.0.begin_write()?;
         tx.open_table(RECORDS)?;
         tx.commit()?;
@@ -125,6 +129,42 @@ impl Store {
             .get(format!("graph:{id}").as_str())?
             .context("revision not found")?;
         Ok(value.value().to_vec())
+    }
+
+    pub fn backup(&self, destination: &Path) -> Result<()> {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let temporary = destination.with_file_name(format!(".atlas-backup-{stamp}.redb"));
+        let result = (|| -> Result<()> {
+            let backup = Self::open(&temporary)?;
+            let read = self.0.begin_read()?;
+            let table = read.open_table(RECORDS)?;
+            let write = backup.0.begin_write()?;
+            {
+                let mut target = write.open_table(RECORDS)?;
+                for row in table.range::<&str>(..)? {
+                    let (key, value) = row?;
+                    target.insert(key.value(), value.value())?;
+                }
+            }
+            write.commit()?;
+            drop(backup);
+            std::fs::rename(&temporary, destination)?;
+            #[cfg(unix)]
+            std::fs::File::open(
+                destination
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or(Path::new(".")),
+            )?
+            .sync_all()?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(&temporary);
+        }
+        result
     }
 
     pub fn scenario(&self, s: &Scenario) -> Result<()> {

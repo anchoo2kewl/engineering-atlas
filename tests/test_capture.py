@@ -19,6 +19,24 @@ class CaptureTest(unittest.TestCase):
             self.assertIsNone(module.safe_read(root,'../outside/data.md'))
             self.assertLessEqual(len(module.text_limit('界'*1000,1000).encode()),1000)
 
+    def test_source_excerpts_preserve_lines_and_redact_known_credentials(self):
+        body=b'normal line\napi_key="sk-abcdefghijklmnopqrstuvwxyz123456"\n-----BEGIN PRIVATE KEY-----\nprivate material\n-----END PRIVATE KEY-----\nlast line\n'
+        chunks=module.source_chunks(body)
+        text=''.join(c[2] for c in chunks)
+        self.assertNotIn('sk-abcdefghijklmnopqrstuvwxyz',text)
+        self.assertNotIn('private material',text)
+        self.assertIn('normal line',text)
+        self.assertIn('last line',text)
+        self.assertEqual(len(text.splitlines()),len(body.splitlines()))
+        self.assertEqual(sum(c[3] for c in chunks),4)
+        unquoted=module.source_chunks(b'password: hunter2hunter2\napi_key=custom-value-here\nauthorization: Bearer something-private\nsecret: |\n  multi-line-value\nnormal: visible\n')
+        clean=''.join(c[2] for c in unquoted)
+        for value in ['hunter2hunter2','custom-value-here','something-private','multi-line-value']:self.assertNotIn(value,clean)
+        self.assertIn('normal: visible',clean)
+        long=module.source_chunks(('界'*20000).encode())
+        self.assertEqual(long[0][4],1)
+        self.assertLessEqual(len(long[0][2].encode()),16000)
+
     def test_capture_keeps_source_hashes_and_excludes_secret_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)/'repo';root.mkdir()

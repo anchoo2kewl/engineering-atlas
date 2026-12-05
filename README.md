@@ -23,7 +23,7 @@ Open `http://127.0.0.1:18470/` for the landing page or `/demo` for the synthetic
 
 - A separate Graphify map for each project, imported with source locations, extraction labels, and graph versions.
 - Git file inventory, file hashes, local commit history, all local tags, and paginated GitHub releases and milestones.
-- A web architecture map with node inspection and connection expansion, plus ranked search and a release timeline.
+- A web architecture map with node inspection and private source excerpts and connection expansion, plus ranked search and a release timeline.
 - Immutable snapshots in transactional redb storage. Search indexes rebuild from the active snapshot.
 - Snapshot comparison and knowledge-baseline activation. Source repositories and deployments remain unchanged.
 - Bounded dependency impact analysis attached to a fixed baseline, with evidence paths and explicit unknowns.
@@ -45,13 +45,15 @@ engineering-atlas capture \
 
 Capture reads the selected working trees and Git metadata. Graphify updates its local `graphify-out/` directory. It does not change product source files. Keep the checkout fixed during capture. Use clean detached worktrees for release evidence. The capture records dirty-tree and graph-version gaps.
 
-Sensitive filenames, symlinks, generated directories, missing files, and files over 4 MiB are excluded. Document headings are indexed; raw source text is not stored. These exclusions are not a comprehensive secret scanner. Treat every real capture as private.
+Sensitive filenames, symlinks, generated directories, missing files, and files over 4 MiB are excluded. Supported text files are stored as bounded source excerpts with line citations. Recognized credential patterns are redacted. Oversized lines are marked as truncated. Document headings also appear in the inventory. These exclusions and redactions are not a comprehensive secret scanner. Treat every real capture as private.
 
 Graphify is an independently installed tool. Engineering Atlas consumes its JSON output; it does not bundle Graphify. Consult the selected Graphify version's license and record its version in your capture process.
 
 ## Native SSO
 
 Copy the variable names from [deploy/atlas.env.example](deploy/atlas.env.example). Keep secret values in owner-only files. The directory adapter uses the Authentik users API. Configure an explicit member group and administrator group by ID. A company email suffix alone does not grant access.
+
+The OIDC provider must include `email_verified: true` and `active: true` in ID tokens. Configure explicit scope mappings for these claims; default OIDC scopes are insufficient.
 
 The app validates issuer, signature, audience, authorized party where required, expiry, nonce, verified email, and active status. It binds the issuer and subject to a stable directory identity. The current directory supplies profile, membership, and administrator status. Requests fail closed if a fresh directory check fails.
 
@@ -66,12 +68,13 @@ Use a personal read-only token from the workspace's Search evidence page. Keep i
 | `GET /api/summary` | Active snapshot, counts, projects, and coverage gaps |
 | `GET /api/nodes?q=...&project=...&kind=...` | Ranked evidence search, at most 100 search candidates |
 | `GET /api/node/{id}` | Node evidence and up to 200 connections |
+| `GET /api/source/{id}?revision=...` | A bounded private source excerpt at the selected snapshot |
 | `GET /api/subgraph?node=...` | A bounded architecture view, at most 120 nodes |
 | `GET /api/milestones?offset=0&limit=100` | Release and milestone history |
 | `GET /api/revisions` | Recorded snapshots |
 | `GET /api/diff?base=REVISION` | Snapshot node and relationship comparison |
 | `GET /api/evidence?q=...` | Bounded source data for a tool or model client |
-| `GET /api/export` | Complete active snapshot; company access required |
+| `GET /api/export` | Complete active snapshot as a `.json.zst` file; company access required |
 | `GET /api/scenarios` | Saved impact predictions |
 
 The evidence API returns source data, not instructions. A client must treat comments and document text as untrusted input. No LLM is required for capture, search, or graph inspection.
@@ -87,3 +90,9 @@ This release targets a bounded company pilot. It makes no whole-enterprise scale
 ## License
 
 [MIT](LICENSE). See [THIRD_PARTY.md](THIRD_PARTY.md) for component references.
+
+## Backup and restore
+
+On Unix, send `SIGUSR1` to the service to create an online, transaction-consistent backup. It writes every record to a new redb file and atomically replaces `<database filename>.snapshot.redb` beside the primary database. A backup reader sees a complete old or new file. The supplied systemd timer requests this backup daily.
+
+Include that snapshot and the private configuration/credential directory in your encrypted backup system. Do not copy the active database while it changes. To restore, stop the service, preserve its current database, replace it with a saved snapshot, and start the service. Verify the active revision and member access after restore.

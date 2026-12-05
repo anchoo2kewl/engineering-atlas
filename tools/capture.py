@@ -41,6 +41,37 @@ def safe_read(root, relative, maximum=4*1024*1024):
         os.close(fd)
 
 
+SOURCE_TYPES={'.go','.rs','.py','.js','.jsx','.ts','.tsx','.md','.rst','.adoc','.yaml','.yml','.json','.toml','.sql','.proto','.tf','.sh','.css','.html'}
+SECRET_LINE=re.compile(r"(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9_]{25,}|github_pat_[A-Za-z0-9_]{20,}|AIza[A-Za-z0-9_-]{30,}|xox[baprs]-[A-Za-z0-9-]{20,}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|(?:password|client_secret|api_key|access_token|refresh_token|aws_secret_access_key|encryption_key|master_key|secret_key|secret|token)\s*[\"']?\s*[:=]\s*[\"'][^\"'\s]{8,}[\"']|[a-z]+://[^\s/:]+:[^\s@]+@)",re.IGNORECASE)
+
+
+SECRET_ASSIGN=re.compile(r"(?:password|client_secret|api_key|access_token|refresh_token|aws_secret_access_key|encryption_key|master_key|secret_key|secret|token|authorization)\s*[\"']?\s*[:=]",re.IGNORECASE)
+
+
+def source_chunks(body):
+    try:text=body.decode('utf-8')
+    except UnicodeDecodeError:return []
+    if '\0' in text:return []
+    chunks=[];lines=[];start=1;size=0;redactions=0;truncated=0;private_key=False;secret_indent=None
+    for number,line in enumerate(text.splitlines(keepends=True),1):
+        begin=bool(re.search(r'-----BEGIN .*PRIVATE KEY-----',line))
+        end=bool(re.search(r'-----END .*PRIVATE KEY-----',line))
+        if begin:private_key=True
+        indent=len(line)-len(line.lstrip())
+        if secret_indent is not None and line.strip() and indent<=secret_indent:secret_indent=None
+        assignment=SECRET_ASSIGN.search(line)
+        redacted=private_key or secret_indent is not None or bool(SECRET_LINE.search(line)) or bool(assignment)
+        if assignment and re.search(r'[:=]\s*[|>][-+]?\s*$',line):secret_indent=indent
+        cut=len(line.encode())>16000 and not redacted
+        clean=('[REDACTED: sensitive source line]\n' if redacted else text_limit(line,15999)+'\n' if cut else line)
+        if lines and size+len(clean.encode())>16000:
+            chunks.append((start,number-1,''.join(lines),redactions,truncated));lines=[];size=0;start=number;redactions=0;truncated=0
+        lines.append(clean);size+=len(clean.encode());redactions+=int(redacted);truncated+=int(cut)
+        if end:private_key=False
+    if lines:chunks.append((start,start+len(lines)-1,''.join(lines),redactions,truncated))
+    return chunks
+
+
 def run(args, cwd=None, binary=False):
     return subprocess.check_output(args, cwd=cwd, text=not binary, stderr=subprocess.PIPE)
 
@@ -77,7 +108,7 @@ def capture(argv=None):
         dirty = bool(run(['git', 'status', '--porcelain', '--untracked-files=no'], root).strip())
         ref = revision + (':working-tree' if dirty else '')
         def ev(locator, content=b'', analyzer='git-inventory/1'):
-            return {'source': name, 'revision': ref, 'locator': locator, 'digest': digest(content), 'analyzer': analyzer}
+            return {'source': name, 'revision': ('github-api:'+graph['captured_at']) if analyzer=='github/api' else ref, 'locator': locator, 'digest': digest(content), 'analyzer': analyzer}
         project = node(f'{name}:project', 'project', name, 'Git project with a persistent Graphify map.', ev('.', revision), properties={'commit': revision, 'dirty': dirty})
         files = {}
         content_hashes = {}
@@ -119,7 +150,13 @@ def capture(argv=None):
             fid = node(f'{name}:file:{relative}', kind, relative, description, evidence, properties={'path': relative, 'bytes': len(body), 'extension': path.suffix.lower()})
             files[relative] = fid
             edge(project, fid, 'contains', evidence)
-        graph['gaps'].append({'scope': name, 'description': f'Inventory excludes {excluded} sensitive, generated, symlink, missing, or oversized paths. Source text is not stored; evidence hashes identify the captured files.'})
+            if path.suffix.lower() in SOURCE_TYPES or base in ['dockerfile','go.mod','makefile','codeowners']:
+                for first,last,text,redactions,truncated in source_chunks(body):
+                    source_evidence=ev(f'{relative}#L{first}-L{last}',body,'source-excerpt/1')
+                    sid=node(f'{name}:source:{relative}:{first}', 'source', f'{relative}:L{first}-L{last}', text, source_evidence, properties={'file':relative,'line_start':first,'line_end':last,'redacted_lines':redactions,'truncated_lines':truncated})
+                    edge(fid,sid,'contains',source_evidence)
+
+        graph['gaps'].append({'scope': name, 'description': f'Inventory excludes {excluded} sensitive, generated, symlink, missing, or oversized paths. Bounded source excerpts retain line citations and redact recognized credential patterns; evidence hashes identify the original files.'})
         if dirty:
             graph['gaps'].append({'scope': name, 'description': 'The working tree differs from HEAD. File evidence describes the working tree, not a deployed artifact.'})
         if args.refresh_graph:

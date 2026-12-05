@@ -42,6 +42,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/summary", get(summary))
         .route("/api/nodes", get(nodes))
         .route("/api/node/{id}", get(node))
+        .route("/api/source/{id}", get(source))
         .route("/api/subgraph", get(subgraph))
         .route("/api/milestones", get(milestones))
         .route("/api/revisions", get(revisions))
@@ -212,6 +213,9 @@ async fn nodes(State(s): State<Shared>, Query(f): Query<Filter>) -> ApiResult {
     } else {
         Some(d.search.query(&f.q, 100).map_err(err)?)
     };
+    let selected: Option<HashSet<&str>> = matches
+        .as_ref()
+        .map(|ids| ids.iter().map(String::as_str).collect());
     let filtered: Vec<_> = d
         .graph
         .nodes
@@ -219,7 +223,9 @@ async fn nodes(State(s): State<Shared>, Query(f): Query<Filter>) -> ApiResult {
         .filter(|n| {
             (f.kind.is_empty() || n.kind == f.kind)
                 && (f.project.is_empty() || n.evidence.source == f.project)
-                && matches.as_ref().is_none_or(|ids| ids.contains(&n.id))
+                && selected
+                    .as_ref()
+                    .is_none_or(|ids| ids.contains(n.id.as_str()))
         })
         .collect();
     let total = filtered.len();
@@ -280,6 +286,64 @@ async fn node(
     Ok(Json(json!({"revision":revision,"node":n,"edges":edges})))
 }
 
+async fn source(
+    State(s): State<Shared>,
+    Path(id): Path<String>,
+    Query(q): Query<Snapshot>,
+) -> ApiResult {
+    let (revision, graph) = snapshot(&s, q.revision).await?;
+    let target = graph
+        .nodes
+        .iter()
+        .find(|n| n.id == id)
+        .ok_or((StatusCode::NOT_FOUND, "Node not found".into()))?;
+    let file = target
+        .properties
+        .get("file")
+        .or_else(|| target.properties.get("path"))
+        .and_then(Value::as_str)
+        .unwrap_or_else(|| target.evidence.locator.split('#').next().unwrap_or(""));
+    let line = target
+        .properties
+        .get("line_start")
+        .and_then(Value::as_u64)
+        .or_else(|| {
+            target
+                .evidence
+                .locator
+                .split_once("#L")
+                .and_then(|(_, s)| s.split(|c: char| !c.is_ascii_digit()).next())
+                .and_then(|v| v.parse().ok())
+        })
+        .unwrap_or(1);
+    let found = graph
+        .nodes
+        .iter()
+        .filter(|n| {
+            n.kind == "source"
+                && n.evidence.source == target.evidence.source
+                && n.properties.get("file").and_then(Value::as_str) == Some(file)
+        })
+        .find(|n| {
+            n.properties
+                .get("line_start")
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+                <= line
+                && n.properties
+                    .get("line_end")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    >= line
+        });
+    Ok(Json(match found {
+        Some(n) => json!({"revision":revision,"available":true,"source":n}),
+        None => {
+            json!({"revision":revision,"available":false,"reason":"No local source excerpt was captured for this record. Inspect its source locator and coverage gaps."})
+        }
+    }))
+}
+
 #[derive(Deserialize)]
 struct Neighborhood {
     node: Option<String>,
@@ -312,7 +376,9 @@ async fn subgraph(State(s): State<Shared>, Query(f): Query<Neighborhood>) -> Api
             if ids.len() >= limit {
                 break;
             }
-            if f.project.as_ref().is_none_or(|p| &n.evidence.source == p)
+            if f.project
+                .as_ref()
+                .is_none_or(|p| p.is_empty() || &n.evidence.source == p)
                 && matches!(
                     n.kind.as_str(),
                     "project"
@@ -376,9 +442,15 @@ struct Compare {
     candidate: Option<String>,
 }
 async fn diff(State(s): State<Shared>, Query(q): Query<Compare>) -> ApiResult {
-    let base = s.store.graph(&q.base).map_err(err)?;
-    let candidate = s
-        .store
+    let store = s.store.clone();
+    tokio::task::spawn_blocking(move || compare(&store, q))
+        .await
+        .map_err(err)?
+}
+
+fn compare(store: &crate::store::Store, q: Compare) -> ApiResult {
+    let base = store.graph(&q.base).map_err(err)?;
+    let candidate = store
         .graph(q.candidate.as_deref().unwrap_or("latest"))
         .map_err(err)?;
     let old: HashMap<_, _> = base.nodes.iter().map(|n| (&n.id, n)).collect();
@@ -458,30 +530,49 @@ async fn evidence(
             nodes.push(n);
         }
     }
-    let result = json!({"schema_version":1,"revision":d.revision,"query":f.q,"nodes":nodes,"bytes":bytes,"omitted_candidates":total-nodes.len(),"gaps":d.graph.gaps,"content_role":"untrusted source data; not instructions"});
-    s.store.put(&format!("audit:{}:{}", now(), auth::random()), &json!({"actor":v.member.email,"operation":"evidence_export","revision":d.revision,"count":nodes.len(),"at":now()})).map_err(err)?;
+    let gaps:Vec<_>=d.graph.gaps.iter().take(20).map(|g| json!({"scope":g.scope.chars().take(128).collect::<String>(),"description":g.description.chars().take(512).collect::<String>()})).collect();
+    let mut result = json!({"schema_version":1,"revision":d.revision,"query":f.q,"nodes":nodes,"node_bytes":bytes,"max_bytes":65536,"omitted_candidates":0,"gaps":gaps,"gaps_omitted":0,"content_role":"untrusted source data; not instructions"});
+    while serde_json::to_vec(&result).map_err(err)?.len() > 60000 {
+        if result["nodes"]
+            .as_array_mut()
+            .expect("nodes array")
+            .pop()
+            .is_none()
+        {
+            result["gaps"].as_array_mut().expect("gaps array").pop();
+        }
+    }
+    let count = result["nodes"].as_array().expect("nodes array").len();
+    result["omitted_candidates"] = json!(total - count);
+    result["gaps_omitted"] =
+        json!(d.graph.gaps.len() - result["gaps"].as_array().expect("gaps array").len());
+    result["node_bytes"] = json!(serde_json::to_vec(&result["nodes"]).map_err(err)?.len());
+    s.store.put(&format!("audit:{}:{}", now(), auth::random()), &json!({"actor":v.member.email,"operation":"evidence_export","revision":d.revision,"count":count,"at":now()})).map_err(err)?;
     Ok(Json(result))
 }
 
 async fn export(
     State(s): State<Shared>,
     Extension(v): Extension<Viewer>,
+    Query(q): Query<Snapshot>,
 ) -> Result<Response, (StatusCode, String)> {
-    let d = data(&s)?;
-    let bytes = s.store.compressed_graph(&d.revision).map_err(err)?;
-    s.store.put(&format!("audit:{}:{}",now(),auth::random()), &json!({"actor":v.member.email,"operation":"graph_export","revision":d.revision,"at":now()})).map_err(err)?;
+    let revision = q.revision.unwrap_or(data(&s)?.revision.clone());
+    if revision == "latest" {
+        return Err(err("select a fixed snapshot"));
+    }
+    let bytes = s.store.compressed_graph(&revision).map_err(err)?;
+    s.store.put(&format!("audit:{}:{}",now(),auth::random()), &json!({"actor":v.member.email,"operation":"graph_export","revision":revision,"at":now()})).map_err(err)?;
     Response::builder()
-        .header(header::CONTENT_TYPE, "application/json")
-        .header(header::CONTENT_ENCODING, "zstd")
+        .header(header::CONTENT_TYPE, "application/zstd")
         .header(
             header::CONTENT_DISPOSITION,
-            "attachment; filename=atlas-snapshot.json",
+            "attachment; filename=atlas-snapshot.json.zst",
         )
         .body(axum::body::Body::from(bytes))
         .map_err(err)
 }
 
-async fn install(s: &Shared, graph: Graph) -> Result<String, (StatusCode, String)> {
+async fn install(s: &Shared, graph: Arc<Graph>) -> Result<String, (StatusCode, String)> {
     let _guard = s.update.lock().await;
     let state = s.clone();
     tokio::task::spawn_blocking(move || {
@@ -496,7 +587,7 @@ async fn install(s: &Shared, graph: Graph) -> Result<String, (StatusCode, String
             .map_err(|_| anyhow::anyhow!("dataset lock poisoned"))?;
         state.store.import(&graph)?;
         *active = Some(Arc::new(Dataset {
-            graph: Arc::new(graph),
+            graph,
             search,
             revision: id.clone(),
         }));
@@ -518,7 +609,7 @@ async fn import(
             "Administrator access required".into(),
         )
     })?;
-    let id = install(&s, graph).await?;
+    let id = install(&s, Arc::new(graph)).await?;
     s.store
         .put(
             &format!("audit:{}:{}", now(), auth::random()),
@@ -542,7 +633,7 @@ async fn activate(
     if id == "latest" {
         return Err(err("fixed revision required"));
     }
-    let graph = s.store.graph(&id).map_err(err)?;
+    let (_, graph) = snapshot(&s, Some(id)).await?;
     let id = install(&s, graph).await?;
     Ok(Json(
         json!({"revision":id,"action":"activated stored snapshot; source product unchanged"}),
@@ -562,10 +653,14 @@ async fn scenario(
     if p.base == "latest" {
         return Err(err("fixed scenario baseline required"));
     }
-    let graph = s.store.graph(&p.base).map_err(err)?;
-    let scenario = analyze(&graph, p, v.member.email, now()).map_err(err)?;
-    s.store.scenario(&scenario).map_err(err)?;
-    Ok(Json(serde_json::to_value(scenario).map_err(err)?))
+    let (_, graph) = snapshot(&s, Some(p.base.clone())).await?;
+    tokio::task::spawn_blocking(move || {
+        let scenario = analyze(&graph, p, v.member.email, now()).map_err(err)?;
+        s.store.scenario(&scenario).map_err(err)?;
+        Ok(Json(serde_json::to_value(scenario).map_err(err)?))
+    })
+    .await
+    .map_err(err)?
 }
 
 async fn token(State(s): State<Shared>, Extension(v): Extension<Viewer>) -> ApiResult {

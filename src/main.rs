@@ -54,6 +54,29 @@ async fn main() -> Result<()> {
                 });
             }
             let state = App::new(store, auth)?;
+            #[cfg(unix)]
+            {
+                let mut signal =
+                    tokio::signal::unix::signal(tokio::signal::unix::SignalKind::user_defined1())?;
+                let store = state.store.clone();
+                let destination = Path::new(&db).with_file_name(format!(
+                    "{}.snapshot.redb",
+                    Path::new(&db)
+                        .file_name()
+                        .context("database filename")?
+                        .to_string_lossy()
+                ));
+                tokio::spawn(async move {
+                    while signal.recv().await.is_some() {
+                        let store = store.clone();
+                        let path = destination.clone();
+                        match tokio::task::spawn_blocking(move || store.backup(&path)).await {
+                            Ok(Ok(())) => eprintln!("Consistent database backup created"),
+                            _ => eprintln!("Database backup failed"),
+                        }
+                    }
+                });
+            }
             let address =
                 std::env::var("ATLAS_LISTEN").unwrap_or_else(|_| "127.0.0.1:18470".into());
             let listener = tokio::net::TcpListener::bind(&address).await?;

@@ -1,0 +1,351 @@
+use super::*;
+use axum::{body::Body, http::Request};
+use tower::ServiceExt;
+
+async fn fixture() -> (Shared, tempfile::TempDir, Vec<(String, Session)>) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = crate::store::Store::open(&dir.path().join("atlas.redb")).unwrap();
+    let graph: crate::model::Graph =
+        serde_json::from_str(include_str!("../examples/demo.json")).unwrap();
+    store.import(&graph).unwrap();
+    let mut people = Vec::new();
+    let mut sessions = Vec::new();
+    for i in 0..5 {
+        let member = Member {
+            uid: format!("uid-{i}"),
+            email: format!("member{i}@example.com"),
+            name: format!("Member {i}"),
+            picture: String::new(),
+            admin: i == 0,
+        };
+        let raw = random();
+        let session = Session {
+            issuer: "https://sso.example.com/".into(),
+            subject: format!("subject-{i}"),
+            uid: member.uid.clone(),
+            email: member.email.clone(),
+            expires: now() + 600,
+            csrf: random(),
+        };
+        store
+            .put(&format!("session:{}", hash(raw.as_bytes())), &session)
+            .unwrap();
+        people.push(member);
+        sessions.push((raw, session));
+    }
+    let auth = Arc::new(Auth {
+        origin: "https://engineering.example.com".into(),
+        issuer: "https://sso.example.com/".into(),
+        client_id: "test".into(),
+        secret: String::new(),
+        directory: "https://sso.example.com/api".into(),
+        directory_token: String::new(),
+        domain: "example.com".into(),
+        member_group: "members".into(),
+        admin_group: "admins".into(),
+        avatar_origin: "https://hub.example.com".into(),
+        client: reqwest::Client::new(),
+        logins: Mutex::new(HashMap::new()),
+        roster: Mutex::new(Some((Instant::now(), people))),
+    });
+    (crate::App::new(store, Some(auth)).unwrap(), dir, sessions)
+}
+
+#[tokio::test]
+async fn all_five_members_can_read_and_only_current_admin_can_activate() {
+    let (state, _dir, sessions) = fixture().await;
+    let revision = state.store.get::<String>("latest").unwrap().unwrap();
+    for (i, (raw, session)) in sessions.iter().enumerate() {
+        let app = crate::router(state.clone());
+        let request = Request::builder()
+            .uri("/api/summary")
+            .header(header::COOKIE, format!("__Host-atlas-session={raw}"))
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(request).await.unwrap().status(),
+            StatusCode::OK
+        );
+        let request = Request::builder()
+            .method("POST")
+            .uri(format!("/api/activate/{revision}"))
+            .header(header::COOKIE, format!("__Host-atlas-session={raw}"))
+            .header(header::ORIGIN, "https://engineering.example.com")
+            .header("x-atlas-csrf", &session.csrf)
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            app.oneshot(request).await.unwrap().status(),
+            if i == 0 {
+                StatusCode::OK
+            } else {
+                StatusCode::FORBIDDEN
+            }
+        );
+    }
+}
+
+#[tokio::test]
+async fn revoked_members_stale_roster_and_cross_site_writes_are_refused() {
+    let (state, _dir, sessions) = fixture().await;
+    let (raw, session) = &sessions[0];
+    let app = crate::router(state.clone());
+    let request = Request::builder()
+        .method("POST")
+        .uri("/api/token")
+        .header(header::COOKIE, format!("__Host-atlas-session={raw}"))
+        .header(header::ORIGIN, "https://evil.example")
+        .header("x-atlas-csrf", &session.csrf)
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(request).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+    let request = Request::builder()
+        .uri("/api/summary")
+        .header(header::COOKIE, format!("__Host-atlas-session={raw}"))
+        .header("x-atlas-revision", "outdated")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(request).await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
+    let auth = state.auth.as_ref().unwrap();
+    *auth.roster.lock().await = Some((Instant::now(), Vec::new()));
+    let request = Request::builder()
+        .uri("/api/summary")
+        .header(header::COOKIE, format!("__Host-atlas-session={raw}"))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(request).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+    *auth.roster.lock().await = Some((Instant::now() - Duration::from_secs(61), Vec::new()));
+    assert!(auth.members().await.is_err());
+}
+
+#[tokio::test]
+async fn historical_evidence_and_edge_only_changes_remain_visible() {
+    let (state, _dir, sessions) = fixture().await;
+    let original = state.store.get::<String>("latest").unwrap().unwrap();
+    let mut graph = state.store.graph(&original).unwrap();
+    graph.edges.pop();
+    let candidate = state.store.import(&graph).unwrap();
+    let app = crate::router(state.clone());
+    let raw = &sessions[0].0;
+    let request = Request::builder()
+        .uri(format!("/api/diff?base={original}&candidate={candidate}"))
+        .header(header::COOKIE, format!("__Host-atlas-session={raw}"))
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), 100000)
+        .await
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(value["counts"]["edges_removed"], 1);
+    let request = Request::builder()
+        .uri(format!("/api/node/identity?revision={original}"))
+        .header(header::COOKIE, format!("__Host-atlas-session={raw}"))
+        .body(Body::empty())
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), 100000)
+        .await
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(value["revision"], original);
+}
+#[tokio::test]
+async fn personal_tokens_are_read_only_and_can_be_revoked() {
+    let (state, _dir, sessions) = fixture().await;
+    let (raw, session) = &sessions[0];
+    let app = crate::router(state.clone());
+    let request = Request::builder()
+        .method("POST")
+        .uri("/api/token")
+        .header(header::COOKIE, format!("__Host-atlas-session={raw}"))
+        .header(header::ORIGIN, "https://engineering.example.com")
+        .header("x-atlas-csrf", &session.csrf)
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), 10000)
+        .await
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let token = value["token"].as_str().unwrap();
+    let request = Request::builder()
+        .uri("/api/summary")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(request).await.unwrap().status(),
+        StatusCode::OK
+    );
+    let request = Request::builder()
+        .method("POST")
+        .uri("/api/token")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(request).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+    let request = Request::builder()
+        .method("POST")
+        .uri(format!("/api/tokens/{}/revoke", hash(token.as_bytes())))
+        .header(header::COOKIE, format!("__Host-atlas-session={raw}"))
+        .header(header::ORIGIN, "https://engineering.example.com")
+        .header("x-atlas-csrf", &session.csrf)
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(request).await.unwrap().status(),
+        StatusCode::OK
+    );
+    let request = Request::builder()
+        .uri("/api/summary")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        app.oneshot(request).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+}
+#[tokio::test]
+async fn model_evidence_packages_respect_the_complete_byte_budget() {
+    let (state, dir, sessions) = fixture().await;
+    let mut graph = state.store.graph("latest").unwrap();
+    for n in &mut graph.nodes {
+        n.label = format!("membership {}", n.label);
+        n.description = "m".repeat(2800);
+    }
+    graph.gaps = (0..100)
+        .map(|_| crate::model::Gap {
+            scope: "test".into(),
+            description: "g".repeat(4000),
+        })
+        .collect();
+    let auth = state.auth.clone();
+    drop(state);
+    let store = crate::store::Store::open(&dir.path().join("atlas.redb")).unwrap();
+    store.import(&graph).unwrap();
+    let app = crate::router(crate::App::new(store, auth).unwrap());
+    let request = Request::builder()
+        .uri("/api/evidence?q=membership&limit=50")
+        .header(
+            header::COOKIE,
+            format!("__Host-atlas-session={}", sessions[0].0),
+        )
+        .body(Body::empty())
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), 65536)
+        .await
+        .unwrap();
+    assert!(body.len() <= 65536);
+    let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(!value["nodes"].as_array().unwrap().is_empty());
+    assert!(value["gaps_omitted"].as_u64().unwrap() > 0);
+}
+#[tokio::test]
+async fn empty_project_source_history_and_download_are_available_to_members() {
+    let (state, _dir, sessions) = fixture().await;
+    let mut graph = state.store.graph("latest").unwrap();
+    let mut source = graph
+        .nodes
+        .iter()
+        .find(|n| n.id == "identity")
+        .unwrap()
+        .clone();
+    source.id = "source-fixture".into();
+    source.kind = "source".into();
+    let file = source
+        .evidence
+        .locator
+        .split('#')
+        .next()
+        .unwrap()
+        .to_string();
+    source.description = "Original source text".into();
+    source.properties =
+        serde_json::from_value(serde_json::json!({"file":file,"line_start":1,"line_end":99999}))
+            .unwrap();
+    graph.nodes.push(source);
+    let revision = state.store.import(&graph).unwrap();
+    let app = crate::router(state.clone());
+    for path in [
+        "/api/subgraph?project=".to_string(),
+        format!("/api/source/identity?revision={revision}"),
+        "/api/export".into(),
+    ] {
+        let request = Request::builder()
+            .uri(&path)
+            .header(
+                header::COOKIE,
+                format!("__Host-atlas-session={}", sessions[0].0),
+            )
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        if path == "/api/export" {
+            assert_eq!(response.headers()[header::CONTENT_TYPE], "application/zstd");
+            assert!(!response.headers().contains_key(header::CONTENT_ENCODING));
+        } else {
+            let bytes = axum::body::to_bytes(response.into_body(), 100000)
+                .await
+                .unwrap();
+            let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            if path.starts_with("/api/source") {
+                assert_eq!(value["available"], true);
+                assert_eq!(value["source"]["description"], "Original source text");
+            } else {
+                assert!(!value["nodes"].as_array().unwrap().is_empty());
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn directory_filters_and_duplicate_or_partial_exports_fail_closed() {
+    let (state, _dir, _sessions) = fixture().await;
+    let auth = state.auth.as_ref().unwrap();
+    let row = serde_json::json!({"uid":"valid","email":"member@example.com","name":"Member","is_active":true,"type":"internal","groups":["members","admins"]});
+    let mut rows = vec![row.clone()];
+    for (key, value) in [
+        ("is_active", serde_json::json!(false)),
+        ("type", serde_json::json!("service_account")),
+        ("email", serde_json::json!("other@invalid.com")),
+        ("groups", serde_json::json!([])),
+    ] {
+        let mut invalid = row.clone();
+        invalid[key] = value;
+        rows.push(invalid);
+    }
+    let page = |rows: Vec<serde_json::Value>, pages: usize| {
+        serde_json::from_value(
+            serde_json::json!({"results":rows,"pagination":{"total_pages":pages}}),
+        )
+        .unwrap()
+    };
+    let result = auth.directory_members(page(rows, 1)).unwrap();
+    assert_eq!(result.len(), 1);
+    assert!(result[0].admin);
+    assert!(
+        auth.directory_members(page(vec![row.clone(), row.clone()], 1))
+            .is_err()
+    );
+    assert!(auth.directory_members(page(vec![row], 2)).is_err());
+}

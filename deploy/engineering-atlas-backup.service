@@ -1,0 +1,9 @@
+[Unit]
+Description=Create a consistent Engineering Atlas backup
+Requires=engineering-atlas.service
+After=engineering-atlas.service
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/bin/curl --fail --silent --max-time 5 --output /dev/null http://127.0.0.1:18470/health
+ExecStart=/usr/bin/systemctl kill --kill-whom=main --signal=USR1 engineering-atlas.service

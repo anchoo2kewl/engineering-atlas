@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Engineering Atlas backup
+
+[Timer]
+OnCalendar=*-*-* 05:30:00 UTC
+Persistent=true
+Unit=engineering-atlas-backup.service
+
+[Install]
+WantedBy=timers.target
