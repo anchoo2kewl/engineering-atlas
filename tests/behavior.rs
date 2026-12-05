@@ -334,3 +334,76 @@ fn human_change_summaries_keep_new_and_unrelated_records_visible() {
     assert!(rows.iter().any(|n| n["id"] == "other-release"));
     assert!(rows.iter().any(|n| n["kind"] == "guide"));
 }
+
+#[test]
+fn english_change_questions_include_the_current_change_summaries() {
+    let g = graph();
+    let k = engineering_atlas::knowledge::Knowledge::build(&g);
+    let search = Search::build(&g, "fixed".into())
+        .unwrap()
+        .into_inner()
+        .unwrap();
+    let pack = k
+        .question(&g, &search, "fixed", "What changed recently?", "")
+        .unwrap();
+    assert!(!pack["recent_changes"].as_array().unwrap().is_empty());
+    assert!(
+        pack["evidence"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["id"] == "guide-5")
+    );
+}
+
+#[test]
+fn company_briefs_do_not_claim_one_projects_flow_and_citations_encode_ids() {
+    let mut g = graph();
+    let mut node = g.nodes[0].clone();
+    node.id = "record&x=#?+%".into();
+    node.kind = "document".into();
+    node.label = "Citation example".into();
+    g.nodes.push(node);
+    let k = engineering_atlas::knowledge::Knowledge::build(&g);
+    let brief = k.brief(&g, "fixed", "");
+    assert!(brief["flow"].as_array().unwrap().is_empty());
+    assert!(brief["components"].as_array().unwrap().is_empty());
+    let search = Search::build(&g, "fixed".into())
+        .unwrap()
+        .into_inner()
+        .unwrap();
+    let pack = k
+        .question(&g, &search, "fixed", "Citation example", "")
+        .unwrap();
+    let item = pack["evidence"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["id"] == "record&x=#?+%")
+        .unwrap();
+    let url = url::Url::parse(&format!(
+        "https://example.com{}",
+        item["url"].as_str().unwrap()
+    ))
+    .unwrap();
+    let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+    assert_eq!(query["record"], "record&x=#?+%");
+    assert_eq!(query["revision"], "fixed");
+}
+
+#[tokio::test]
+async fn public_demo_uses_the_same_query_limits() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("demo.redb")).unwrap();
+    let app = router(App::new(store, None).unwrap());
+    for route in ["brief", "changes", "question"] {
+        let request = Request::builder()
+            .uri(format!("/demo/{route}?project={}", "x".repeat(201)))
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(request).await.unwrap().status(),
+            StatusCode::BAD_REQUEST
+        );
+    }
+}

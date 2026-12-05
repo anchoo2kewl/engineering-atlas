@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s);
 const h = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = v => Number(v||0).toLocaleString();
 const short = v => String(v||'').slice(0,12);
-const date = v => { const d=new Date(v);return Number.isNaN(d.getTime())?'Date not recorded':d.toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}); };
+const date = v => { if(v===null||v===undefined||v==='')return 'Date not recorded';const d=new Date(v);return Number.isNaN(d.getTime())?'Date not recorded':d.toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}); };
 const demo=location.pathname==='/demo';
 let fixture,summary,viewer,tab='overview',project='',targets=new Map(),scenarios=[],renderId=0,releaseOffset=0,searchId=0,targetRevision=null;
 const ns='http://www.w3.org/2000/svg';
@@ -45,7 +45,8 @@ const descriptions={overview:['YOUR PRODUCT, CONNECTED','Product overview','A ve
 function panel(title,body,subtitle='',action=''){return `<section class="panel"><div class="panel-head"><div><h2>${h(title)}</h2>${subtitle?`<p>${h(subtitle)}</p>`:''}</div>${action}</div>${body}</section>`;}
 function results(nodes,revision=summary.revision){return nodes.length?nodes.map(n=>`<button class="result" data-node="${h(n.id)}" data-revision="${h(revision)}"><span class="kind">${h(n.kind)}</span><span class="result-main"><strong>${h(n.label)}</strong><p>${h(n.evidence.source)} · ${h(n.description.slice(0,160))}</p></span></button>`).join(''):'<div class="empty">No matching evidence. Try another name or project.</div>';}
 async function show(next=tab){
- tab=next;humanQuestionPack=null;const run=++renderId;$('#error').classList.add('hidden');$('#view').classList.add('loading');
+ if(!summary)return;
+ if(next!==tab)releaseOffset=0;tab=next;humanQuestionPack=null;const run=++renderId;$('#error').classList.add('hidden');$('#view').classList.add('loading');
  applyViewMode();
  const [eyebrow,title,description]=(viewMode==='human'?humanDescriptions:descriptions)[tab];$('#section-eyebrow').textContent=eyebrow;$('#page-title').textContent=title;$('#page-description').textContent=description;
  $$('#tabs button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
@@ -85,7 +86,7 @@ function scenarioRows(rows){scenarios=rows;return rows.length?rows.slice().rever
 async function releaseHtml(){const r=await api('/api/milestones?'+new URLSearchParams({project,offset:releaseOffset,limit:100}));return panel('Product release history',`<div class="count-note">${fmt(r.total)} records · showing ${fmt(releaseOffset+1)}–${fmt(Math.min(releaseOffset+100,r.total))}. A milestone or tag does not imply production deployment.</div><div class="timeline">${r.nodes.map(n=>`<article class="release"><time>${h(date(n.properties.date))}</time><div><span class="kind">${h(n.kind)} · ${h(n.properties.release_type||'source')}</span><h3><button class="text-button" data-node="${h(n.id)}">${h(n.label)}</button></h3><p>${h(n.description)}</p><span class="metric-inline">${h(n.evidence.source)} · ${h(n.properties.state||n.plane)}</span></div></article>`).join('')||'<p class="empty">No release records for this project.</p>'}</div>${r.total>releaseOffset+100?'<div class="panel-body"><button id="next-releases" class="button small">Next 100 records</button></div>':''}`,'Every record links to its source evidence.');}
 async function search(){const request=++searchId;const q=$('#search')?.value||'',kind=$('#kind')?.value||'';const at=renderId;const r=await api('/api/nodes?'+new URLSearchParams({q,kind,project,limit:100}));if(at!==renderId||request!==searchId)return;$('#search-results').innerHTML=results(r.nodes)+`<div class="count-note">${fmt(r.nodes.length)} displayed results${q?' · Search uses up to 100 ranked candidates':''}. Narrow the query or select a type to inspect more.</div>`;}
 async function inspect(id,revision=summary.revision){
- if(viewMode==='human')return inspectHuman(id,revision);
+ if(viewMode==='human'){try{return await inspectHuman(id,revision);}catch(e){message(e);return;}}
  try{const {node:n,edges}=await api('/api/node/'+encodeURIComponent(id)+'?revision='+encodeURIComponent(revision));if(!n)throw new Error('Evidence not found');
   $('#detail-body').innerHTML=`<span class="kind">${h(n.kind)}</span><h2>${h(n.label)}</h2><pre>${h(n.description)}</pre><dl class="facts">${[['Project',n.evidence.source],['Plane',n.plane],['Basis',n.basis],['Analyzer',n.evidence.analyzer],['Revision',n.evidence.revision],['Location',n.evidence.locator],['SHA-256',n.evidence.digest]].map(([k,v])=>`<dt>${h(k)}</dt><dd>${h(v)}</dd>`).join('')}</dl>${Object.keys(n.properties).length?`<details><summary>Source properties</summary><pre>${h(JSON.stringify(n.properties,null,2))}</pre></details>`:''}<p class="muted">${fmt(edges.length)} connections shown, up to 200.</p><div class="actions"><button class="button primary" data-expand="${h(n.id)}" data-revision="${h(revision)}">Expand connections</button><button class="button secondary" data-source="${h(n.id)}" data-revision="${h(revision)}">Read source excerpt</button><button class="button secondary" data-target="${h(n.id)}" data-revision="${h(revision)}" data-label="${h(n.label)}">Add to scenario</button></div><div id="source-excerpt"></div><div class="actions">${edges.slice(0,20).map(e=>`<button class="chip" data-node="${h(e.from===id?e.to:e.from)}" data-revision="${h(revision)}">${h(e.kind)} · ${h(short(e.from===id?e.to:e.from))}</button>`).join('')}</div>`;
   if(!$('#detail').open)$('#detail').showModal();
@@ -104,7 +105,7 @@ async function loadGraph(id,revision=summary.revision){
 }
 async function effectView(s){if(viewMode==='human')return humanEffects(s);const g=demo?fixture:null;const lookup=new Map(g?.nodes.map(n=>[n.id,n])||[]);$('#scenario-effects').innerHTML=panel('Possible effects',`<div class="notice">${h(s.status)}. Baseline ${h(short(s.proposal.base))}. ${s.truncated?'Traversal reached its safety bound.':''}</div>${s.effects.map(e=>`<button class="result" data-node="${h(e.node)}" data-revision="${h(s.proposal.base)}"><span class="result-main"><strong>${h(lookup.get(e.node)?.label||short(e.node))}</strong><p>${h(e.reason)} · ${e.path.length} relationship${e.path.length===1?'':'s'} in the evidence path</p><p>${h(e.path.join(' / '))}</p></span></button>`).join('')||'<p class="empty">No downstream effects were derived. Check relation coverage before interpreting this as no impact.</p>'}`);}
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)show(b.dataset.tab);});
-$('#project').addEventListener('change',()=>{project=$('#project').value;show();});
+$('#project').addEventListener('change',()=>{project=$('#project').value;releaseOffset=0;show();});
 $('#close-detail').addEventListener('click',()=>$('#detail').close());
 $('#detail').addEventListener('close',()=>{if($('#agent-key'))$('#detail-body').replaceChildren();});
 document.addEventListener('submit',async e=>{
@@ -119,7 +120,7 @@ document.addEventListener('click',async e=>{
  try{
   if(b.dataset.source){const r=await api('/api/source/'+encodeURIComponent(b.dataset.source)+'?revision='+encodeURIComponent(b.dataset.revision||summary.revision));$('#source-excerpt').innerHTML=r.available?`<h3>Source excerpt</h3><p class="muted">${h(r.source.label)} · ${r.source.properties.redacted_lines||0} redacted lines · ${r.source.properties.truncated_lines||0} truncated lines</p><pre>${h(r.source.description)}</pre>`:`<p class="notice">${h(r.reason)}</p>`;}
   if(b.dataset.node)await inspect(b.dataset.node,b.dataset.revision||summary.revision);
-  if(b.dataset.project){project=b.dataset.project;$('#project').value=project;await show('architecture');}
+  if(b.dataset.project){releaseOffset=0;project=b.dataset.project;$('#project').value=project;await show('architecture');}
   if(b.dataset.expand){$('#detail').close();if(tab!=='architecture')await show('architecture');await loadGraph(b.dataset.expand,b.dataset.revision||summary.revision);}
   if(b.dataset.target){if(targetRevision&&targetRevision!==b.dataset.revision)targets.clear();targetRevision=b.dataset.revision;targets.set(b.dataset.target,b.dataset.label);$('#detail').close();await show('scenarios');}
   if(b.dataset.removeTarget){targets.delete(b.dataset.removeTarget);$('#selected-targets').innerHTML=targetHtml();}

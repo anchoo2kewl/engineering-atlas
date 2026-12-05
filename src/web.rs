@@ -309,7 +309,13 @@ async fn node(
     let human = if active.revision == revision {
         active.knowledge.record(&graph, &id)
     } else {
-        crate::knowledge::Knowledge::build(&graph).record(&graph, &id)
+        let graph = graph.clone();
+        let id = id.clone();
+        tokio::task::spawn_blocking(move || {
+            crate::knowledge::Knowledge::build(&graph).record(&graph, &id)
+        })
+        .await
+        .map_err(err)?
     }
     .map_err(err)?;
     Ok(Json(

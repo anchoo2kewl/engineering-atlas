@@ -357,6 +357,10 @@ async fn agent_keys_can_use_only_read_only_mcp_and_revocation_still_applies() {
     let mut long = graph.nodes[0].clone();
     long.id = "z".repeat(512);
     long.label = "Long ID fixture".into();
+    long.properties
+        .insert("image".into(), serde_json::json!("example:v1"));
+    long.properties
+        .insert("large_field".into(), serde_json::json!("x".repeat(5000)));
     graph.nodes.push(long);
     let id = state.store.import(&graph).unwrap();
     let search = crate::search::Search::build(&graph, id.clone())
@@ -428,6 +432,23 @@ async fn agent_keys_can_use_only_read_only_mcp_and_revocation_still_applies() {
         }
         if method == "tools/call"
             && value["result"]["structuredContent"]
+                .get("metadata")
+                .is_some()
+        {
+            assert_eq!(
+                value["result"]["structuredContent"]["metadata"]["image"],
+                "example:v1"
+            );
+            assert!(
+                value["result"]["structuredContent"]["metadata"]["large_field"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("Omitted:")
+            );
+        }
+
+        if method == "tools/call"
+            && value["result"]["structuredContent"]
                 .get("answer_generated")
                 .is_some()
         {
@@ -493,4 +514,251 @@ async fn agent_keys_can_use_only_read_only_mcp_and_revocation_still_applies() {
         app.oneshot(req).await.unwrap().status(),
         StatusCode::UNAUTHORIZED
     );
+}
+
+#[tokio::test]
+async fn every_api_operation_has_a_human_explanation() {
+    let (state, _dir, sessions) = fixture().await;
+    let response = crate::router(state)
+        .oneshot(
+            Request::builder()
+                .uri("/api/catalog")
+                .header(
+                    header::COOKIE,
+                    format!("__Host-atlas-session={}", sessions[0].0),
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), 60000)
+        .await
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let routes = value["routes"].as_array().unwrap();
+    for part in include_str!("web.rs").split(".route(").skip(1) {
+        let route = part
+            .trim_start()
+            .strip_prefix('"')
+            .and_then(|s| s.split('"').next())
+            .unwrap_or("");
+        if route.starts_with("/api/") {
+            assert!(
+                routes.iter().any(|r| r[1] == route),
+                "Missing human API explanation: {route}"
+            );
+        }
+    }
+    assert!(
+        routes
+            .iter()
+            .all(|r| r[2].as_str().is_some_and(|s| !s.is_empty())
+                && r[3].as_str().is_some_and(|s| !s.is_empty()))
+    );
+}
+
+#[tokio::test]
+async fn concurrent_capture_activation_keeps_store_and_memory_in_step() {
+    let (state, _dir, sessions) = fixture().await;
+    let first = state.store.get::<String>("latest").unwrap().unwrap();
+    let mut second = state.store.graph(&first).unwrap();
+    second.title = "Second capture".into();
+    let second = state.store.import(&second).unwrap();
+    let app = crate::router(state.clone());
+    let request = |id: &str| {
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/activate/{id}"))
+            .header(
+                header::COOKIE,
+                format!("__Host-atlas-session={}", sessions[0].0),
+            )
+            .header(header::ORIGIN, "https://engineering.example.com")
+            .header("x-atlas-csrf", &sessions[0].1.csrf)
+            .body(Body::empty())
+            .unwrap()
+    };
+    let (a, b) = tokio::join!(
+        app.clone().oneshot(request(&first)),
+        app.oneshot(request(&second))
+    );
+    assert_eq!(a.unwrap().status(), StatusCode::OK);
+    assert_eq!(b.unwrap().status(), StatusCode::OK);
+    let active = state.dataset.read().unwrap().clone().unwrap();
+    assert_eq!(
+        active.revision,
+        state.store.get::<String>("latest").unwrap().unwrap()
+    );
+    assert_eq!(active.revision, active.search.revision);
+}
+
+#[tokio::test]
+async fn cookie_mcp_protocol_tools_and_scenario_detail_follow_their_contracts() {
+    let (state, _dir, sessions) = fixture().await;
+    let (raw, session) = &sessions[0];
+    let app = crate::router(state.clone());
+    let active = state.store.get::<String>("latest").unwrap().unwrap();
+    let graph = state.store.graph(&active).unwrap();
+    let saved = crate::model::analyze(
+        &graph,
+        crate::model::Proposal {
+            base: active.clone(),
+            title: "Change access".into(),
+            requirements: String::new(),
+            targets: vec!["identity".into()],
+        },
+        "member@example.com".into(),
+        now(),
+    )
+    .unwrap();
+    state.store.scenario(&saved).unwrap();
+    let cookie = format!("__Host-atlas-session={raw}");
+    let request = |body: serde_json::Value, csrf: bool| {
+        let mut r = Request::builder()
+            .method("POST")
+            .uri("/api/mcp")
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, "https://engineering.example.com")
+            .header(header::CONTENT_TYPE, "application/json");
+        if csrf {
+            r = r.header("x-atlas-csrf", &session.csrf);
+        }
+        r.body(Body::from(body.to_string())).unwrap()
+    };
+    let list = serde_json::json!({"jsonrpc":"2.0","id":1,"method":"tools/list"});
+    assert_eq!(
+        app.clone()
+            .oneshot(request(list.clone(), false))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        app.clone()
+            .oneshot(request(list, true))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    for (name, args, field) in [
+        (
+            "atlas_overview",
+            serde_json::json!({"project":"Orbit · synthetic example"}),
+            "components",
+        ),
+        ("atlas_changes", serde_json::json!({}), "changes"),
+        (
+            "atlas_search",
+            serde_json::json!({"q":"membership"}),
+            "records",
+        ),
+        (
+            "atlas_preview_change",
+            serde_json::json!({"title":"Add a permission","targets":["identity"]}),
+            "effects",
+        ),
+    ] {
+        let body = serde_json::json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":name,"arguments":args}});
+        let response = app.clone().oneshot(request(body, true)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), 130000)
+            .await
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(value["result"]["isError"], false, "{name}");
+        assert!(
+            !value["result"]["structuredContent"][field]
+                .as_array()
+                .unwrap()
+                .is_empty(),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        state
+            .store
+            .list::<crate::model::Scenario>("scenario:")
+            .unwrap()
+            .len(),
+        1
+    );
+    let notification = serde_json::json!({"jsonrpc":"2.0","method":"notifications/initialized"});
+    let response = app
+        .clone()
+        .oneshot(request(notification, true))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    assert!(
+        axum::body::to_bytes(response.into_body(), 1000)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    for (body, code) in [
+        (
+            serde_json::json!({"jsonrpc":"2.0","id":3,"method":"not-a-method"}),
+            -32601,
+        ),
+        (
+            serde_json::json!({"jsonrpc":"1.0","id":3,"method":"ping"}),
+            -32600,
+        ),
+    ] {
+        let response = app.clone().oneshot(request(body, true)).await.unwrap();
+        let bytes = axum::body::to_bytes(response.into_body(), 10000)
+            .await
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(value["error"]["code"], code);
+    }
+    let get = |path: String| {
+        Request::builder()
+            .uri(path)
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap()
+    };
+    let response = app.clone().oneshot(get("/api/mcp".into())).await.unwrap();
+    assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+    let response = app
+        .clone()
+        .oneshot(get(format!("/api/scenario/{}", saved.id)))
+        .await
+        .unwrap();
+    let bytes = axum::body::to_bytes(response.into_body(), 30000)
+        .await
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(value["revision"], active);
+    assert!(
+        value["effects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["title"] == "API gateway")
+    );
+    let mut future = graph.clone();
+    future.title = "Prepared but not active".into();
+    state.store.import(&future).unwrap();
+    let response = app
+        .clone()
+        .oneshot(get(format!("/api/diff?base={active}")))
+        .await
+        .unwrap();
+    let bytes = axum::body::to_bytes(response.into_body(), 30000)
+        .await
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(value["candidate"], active);
+    assert_eq!(value["counts"]["changed"], 0);
+    let response = app
+        .oneshot(get("/api/diff?base=latest".into()))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }

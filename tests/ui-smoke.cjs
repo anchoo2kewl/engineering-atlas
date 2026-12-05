@@ -40,6 +40,9 @@ const { chromium } = require('playwright');
     await page.setViewportSize({ width: 390, height: 844 });
     if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error('Mobile view overflows');
     if (process.env.ATLAS_SCREENSHOT_DIR) await page.screenshot({ path: process.env.ATLAS_SCREENSHOT_DIR + '/human-mobile.png', fullPage: true });
+    await page.goto(base + '/demo?record=missing');
+    await page.getByRole('alert').waitFor({ state: 'visible' });
+    if (!(await page.getByRole('alert').innerText()).includes('This record is not in the selected capture')) throw new Error('Missing records show a technical error');
     if (errors.length) throw new Error(errors.join('\n'));
     console.log('PASS human pages, six-part map, hidden technical detail, impact, changes, question context, agent connection, agent view, mobile');
   } finally { await browser.close(); }
