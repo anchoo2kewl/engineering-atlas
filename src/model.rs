@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::io::Write;
 
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -126,7 +127,11 @@ impl Graph {
             }
         }
         let mut writer = Hasher(Sha256::new());
-        serde_json::to_writer(&mut writer, self)?;
+        {
+            let mut buffer = std::io::BufWriter::with_capacity(65536, &mut writer);
+            serde_json::to_writer(&mut buffer, self)?;
+            buffer.flush()?;
+        }
         Ok(format!("{:x}", writer.0.finalize()))
     }
 }

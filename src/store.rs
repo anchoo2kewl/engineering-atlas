@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
@@ -75,7 +76,11 @@ impl Store {
             synthetic: graph.synthetic,
         };
         let mut encoder = zstd::Encoder::new(Vec::new(), 3)?;
-        serde_json::to_writer(&mut encoder, graph)?;
+        {
+            let mut buffer = std::io::BufWriter::with_capacity(65536, &mut encoder);
+            serde_json::to_writer(&mut buffer, graph)?;
+            buffer.flush()?;
+        }
         let compressed = encoder.finish()?;
         let tx = self.0.begin_write()?;
         {
@@ -103,7 +108,8 @@ impl Store {
         let value = table
             .get(format!("graph:{id}").as_str())?
             .context("revision not found")?;
-        Ok(serde_json::from_reader(zstd::Decoder::new(value.value())?)?)
+        let bytes = zstd::stream::decode_all(value.value())?;
+        Ok(serde_json::from_slice(&bytes)?)
     }
 
     pub fn activate(&self, id: &str) -> Result<()> {

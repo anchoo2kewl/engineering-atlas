@@ -47,6 +47,10 @@ fn snapshots_survive_restore_and_activation_without_mutation() {
 fn impact_follows_typed_paths_and_leaves_baseline_unchanged() {
     let g = graph();
     let before = g.digest().unwrap();
+    assert_eq!(
+        before,
+        engineering_atlas::model::hash(&serde_json::to_vec(&g).unwrap())
+    );
     let s = analyze(
         &g,
         Proposal {
