@@ -1,0 +1,206 @@
+use std::path::Path;
+
+use axum::{
+    body::Body,
+    http::{Request, StatusCode},
+};
+use engineering_atlas::{
+    App,
+    auth::{avatar, company_email},
+    model::{Graph, Proposal, analyze},
+    router,
+    search::Search,
+    store::Store,
+};
+use tower::ServiceExt;
+
+fn graph() -> Graph {
+    serde_json::from_str(include_str!("../examples/demo.json")).unwrap()
+}
+
+#[test]
+fn snapshots_survive_restore_and_activation_without_mutation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("atlas.redb");
+    let first = graph();
+    let id;
+    let second_id;
+    {
+        let store = Store::open(&path).unwrap();
+        id = store.import(&first).unwrap();
+        assert_eq!(id, store.import(&first).unwrap());
+        let mut second = first.clone();
+        second.title = "New product snapshot".into();
+        second_id = store.import(&second).unwrap();
+        assert_eq!(store.graph("latest").unwrap().title, second.title);
+        store.activate(&id).unwrap();
+        assert_eq!(store.graph("latest").unwrap().digest().unwrap(), id);
+        assert_eq!(store.graph(&second_id).unwrap().title, second.title);
+    }
+    std::fs::copy(&path, dir.path().join("restored.redb")).unwrap();
+    let restored = Store::open(&dir.path().join("restored.redb")).unwrap();
+    assert_eq!(restored.graph("latest").unwrap().digest().unwrap(), id);
+    assert!(restored.graph(&second_id).is_ok());
+}
+
+#[test]
+fn impact_follows_typed_paths_and_leaves_baseline_unchanged() {
+    let g = graph();
+    let before = g.digest().unwrap();
+    let s = analyze(
+        &g,
+        Proposal {
+            base: before.clone(),
+            title: "Change membership".into(),
+            requirements: "Preserve workspace isolation".into(),
+            targets: vec!["identity".into()],
+        },
+        "engineer@example.com".into(),
+        1,
+    )
+    .unwrap();
+    assert!(s.effects.iter().any(|e| e.node == "gateway"));
+    assert!(s.effects.iter().any(|e| e.node == "discovery"));
+    assert!(s.effects.iter().any(|e| e.node == "contracts"));
+    assert!(!s.effects.iter().any(|e| e.node == "orbit"));
+    assert!(s.effects.iter().all(|e| {
+        !e.path.is_empty()
+            && e.path
+                .iter()
+                .all(|id| g.edges.iter().any(|edge| &edge.id == id))
+    }));
+    assert_eq!(g.digest().unwrap(), before);
+    assert!(
+        analyze(
+            &g,
+            Proposal {
+                base: before,
+                title: "Invalid".into(),
+                requirements: "".into(),
+                targets: vec!["missing".into()]
+            },
+            "test".into(),
+            1
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn invalid_graph_cannot_replace_active_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("a.redb")).unwrap();
+    let mut g = graph();
+    let original = store.import(&g).unwrap();
+    g.edges[0].to = "missing".into();
+    assert!(store.import(&g).is_err());
+    assert_eq!(store.graph("latest").unwrap().digest().unwrap(), original);
+    g = graph();
+    g.nodes.push(g.nodes[0].clone());
+    assert!(store.import(&g).is_err());
+}
+
+#[test]
+fn search_rebuild_returns_the_same_evidence() {
+    let g = graph();
+    let id = g.digest().unwrap();
+    let a = Search::build(&g, id.clone()).unwrap();
+    let b = Search::build(&g, id).unwrap();
+    let first = a.read().unwrap().query("membership", 20).unwrap();
+    assert!(!first.is_empty());
+    assert_eq!(first, b.read().unwrap().query("membership", 20).unwrap());
+}
+
+#[test]
+fn avatar_and_email_boundaries_refuse_foreign_and_ambiguous_values() {
+    let origin = "https://hub.example.com";
+    let valid = format!("{origin}/avatars/{}.png", "a".repeat(64));
+    assert_eq!(avatar(&valid, origin), valid);
+    for value in [
+        valid.replace("hub.example.com", "evil.example.com"),
+        valid.replace("https:", "http:"),
+        format!("{valid}?token=x"),
+        format!(
+            "https://user@hub.example.com/avatars/{}.png",
+            "a".repeat(64)
+        ),
+        format!("https://hub.example.com:444/avatars/{}.png", "a".repeat(64)),
+    ] {
+        assert!(avatar(&value, origin).is_empty());
+    }
+    assert!(company_email("member@example.com", "example.com"));
+    for v in [
+        "member@example.com.evil",
+        "member@evil.com",
+        "@example.com",
+        "a b@example.com",
+    ] {
+        assert!(!company_email(v, "example.com"));
+    }
+}
+
+#[tokio::test]
+async fn private_data_is_closed_without_sso_and_demo_is_synthetic() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("a.redb")).unwrap();
+    store.import(&graph()).unwrap();
+    let app = router(App::new(store, None).unwrap());
+    for path in [
+        "/api/summary",
+        "/api/nodes?q=identity",
+        "/api/subgraph",
+        "/api/evidence?q=membership",
+        "/api/milestones",
+        "/api/export",
+        "/api/revisions",
+        "/api/scenarios",
+    ] {
+        let r = app
+            .clone()
+            .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED, "{path}");
+        assert_eq!(r.headers()["cache-control"], "no-store");
+    }
+    let r = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/workspace")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::SEE_OTHER);
+    let r = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/demo/graph")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(r.into_body(), 100000).await.unwrap();
+    let demo: Graph = serde_json::from_slice(&bytes).unwrap();
+    assert!(demo.synthetic);
+    for path in [
+        "/",
+        "/demo",
+        "/favicon.ico",
+        "/assets/logo.svg",
+        "/assets/app.js",
+    ] {
+        let r = app
+            .clone()
+            .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::OK, "{path}");
+    }
+    assert!(Path::new("LICENSE").exists());
+}

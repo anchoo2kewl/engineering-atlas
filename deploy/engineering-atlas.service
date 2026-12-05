@@ -1,0 +1,32 @@
+[Unit]
+Description=Engineering Atlas
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/opt/engineering-atlas/engineering-atlas
+EnvironmentFile=/etc/engineering-atlas/atlas.env
+LoadCredential=oidc-secret:/etc/engineering-atlas/oidc-secret
+LoadCredential=directory-token:/etc/engineering-atlas/directory-token
+DynamicUser=yes
+StateDirectory=engineering-atlas
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+MemoryMax=2G
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

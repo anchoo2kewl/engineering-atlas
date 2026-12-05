@@ -1,0 +1,9 @@
+/target/
+/graphify-out/
+/data/
+*.redb
+*.env
+__pycache__/
+*.pyc
+/private/
+

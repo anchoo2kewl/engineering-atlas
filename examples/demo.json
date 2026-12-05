@@ -1,0 +1,717 @@
+{
+  "schema_version": 1,
+  "title": "Orbit product architecture",
+  "captured_at": "2026-12-05T00:00:00Z",
+  "synthetic": true,
+  "nodes": [
+    {
+      "id": "orbit",
+      "kind": "project",
+      "label": "Orbit",
+      "description": "A synthetic collaboration product. Explore its architecture and release history.",
+      "plane": "declared",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/orbit",
+        "digest": "4ded9390d3c994620102f285ae10c4f73a1dd93e05c54537c5fc5d36c7b783d7",
+        "analyzer": "synthetic-fixture/1"
+      },
+      "properties": {}
+    },
+    {
+      "id": "portal",
+      "kind": "service",
+      "label": "Web portal",
+      "description": "Customer workspace and account interface.",
+      "plane": "declared",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/portal",
+        "digest": "dee01e2d0065d9a19aa83617bb2d882ab5a8c00f9e011e7f95b58dc317d85798",
+        "analyzer": "synthetic-fixture/1"
+      },
+      "properties": {}
+    },
+    {
+      "id": "gateway",
+      "kind": "service",
+      "label": "API gateway",
+      "description": "Authenticates requests and routes product operations.",
+      "plane": "declared",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/gateway",
+        "digest": "2670c3e64eed9e1f14da2e9e69d764b8c7f010bdc24a4b86f40f87edd38c02ae",
+        "analyzer": "synthetic-fixture/1"
+      },
+      "properties": {}
+    },
+    {
+      "id": "identity",
+      "kind": "service",
+      "label": "Identity",
+      "description": "Membership, permissions, and account lifecycle.",
+      "plane": "declared",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/identity",
+        "digest": "95dcce132fad9368ff2753ebc1afbf8d096191e4cf51163cdcbc2d4ab9e9c338",
+        "analyzer": "synthetic-fixture/1"
+      },
+      "properties": {}
+    },
+    {
+      "id": "work",
+      "kind": "service",
+      "label": "Work service",
+      "description": "Tasks, project membership, and product workflows.",
+      "plane": "declared",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/work",
+        "digest": "92a2a8292c2450d40fad712e5b0aefe5687b08663c795018e358f82208df7ad2",
+        "analyzer": "synthetic-fixture/1"
+      },
+      "properties": {}
+    },
+    {
+      "id": "event",
+      "kind": "service",
+      "label": "Event pipeline",
+      "description": "Records product events for downstream consumers.",
+      "plane": "declared",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/event",
+        "digest": "d1bab3f2679b0f4dce51dc0767d505fb6c159b949382a201bd79e08d389f795a",
+        "analyzer": "synthetic-fixture/1"
+      },
+      "properties": {}
+    },
+    {
+      "id": "db",
+      "kind": "data",
+      "label": "Product store",
+      "description": "Transactional customer records.",
+      "plane": "declared",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/db",
+        "digest": "0efa9320e3b5f6aaa802882445140232cef9543cab893ae13460ba55b62893b3",
+        "analyzer": "synthetic-fixture/1"
+      },
+      "properties": {}
+    },
+    {
+      "id": "index",
+      "kind": "data",
+      "label": "Search index",
+      "description": "Rebuildable text index for workspace search.",
+      "plane": "declared",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/index",
+        "digest": "1b2dc82fff11f98b2e608c84f0b9ef891b7dd5b7a1fc154c605d78574b7eddec",
+        "analyzer": "synthetic-fixture/1"
+      },
+      "properties": {}
+    },
+    {
+      "id": "search",
+      "kind": "service",
+      "label": "Search service",
+      "description": "Permission-aware discovery of product content.",
+      "plane": "declared",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/search",
+        "digest": "c4148a87159210a5aeb64b39fa6a19743d5685d4d383387f80ed9cdc51d950d6",
+        "analyzer": "synthetic-fixture/1"
+      },
+      "properties": {}
+    },
+    {
+      "id": "worker",
+      "kind": "service",
+      "label": "Index worker",
+      "description": "Consumes events and updates search documents.",
+      "plane": "declared",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/worker",
+        "digest": "7006808a9a04bc34849f1284d5af6497cf84a373916f4c73c8af71392b31852e",
+        "analyzer": "synthetic-fixture/1"
+      },
+      "properties": {}
+    },
+    {
+      "id": "collaboration",
+      "kind": "capability",
+      "label": "Team collaboration",
+      "description": "Members can work together in a shared workspace.",
+      "plane": "declared",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/collaboration",
+        "digest": "6b6e6f8ee42df7a66e5f0fe5f69d86b220136168eda75a8408af314c8fcbb382",
+        "analyzer": "synthetic-fixture/1"
+      },
+      "properties": {}
+    },
+    {
+      "id": "discovery",
+      "kind": "capability",
+      "label": "Find company knowledge",
+      "description": "Members can discover permitted workspace content.",
+      "plane": "declared",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/discovery",
+        "digest": "628d7bb6fe5c94a7aa962239057fc7a9f74492db65ba046831ad2c30b1b3e2c0",
+        "analyzer": "synthetic-fixture/1"
+      },
+      "properties": {}
+    },
+    {
+      "id": "security",
+      "kind": "constraint",
+      "label": "Access isolation",
+      "description": "Every read must respect workspace membership.",
+      "plane": "declared",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/security",
+        "digest": "02e396ce5797caff0dcf8c9b8b6830cbc259186c309a1cd03c0a8a759610fe96",
+        "analyzer": "synthetic-fixture/1"
+      },
+      "properties": {}
+    },
+    {
+      "id": "contracts",
+      "kind": "test",
+      "label": "Contract tests",
+      "description": "Verifies membership and search boundaries.",
+      "plane": "declared",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/contracts",
+        "digest": "9f9cb2c27fead5b89ce5a2631ea5c68975a760da4626771d5e9b6338ba53430a",
+        "analyzer": "synthetic-fixture/1"
+      },
+      "properties": {}
+    },
+    {
+      "id": "release1",
+      "kind": "release",
+      "label": "v0.1 \u00b7 Shared workspace",
+      "description": "First workspace, membership, and task workflows.",
+      "plane": "declared",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/release1",
+        "digest": "0fd4678df9e46af83bffe2baaee926f43e5bf88cf85fb56616d7ad6f97f5a9a6",
+        "analyzer": "synthetic-fixture/1"
+      },
+      "properties": {
+        "date": "2026-08-04",
+        "release_type": "synthetic"
+      }
+    },
+    {
+      "id": "release2",
+      "kind": "release",
+      "label": "v0.2 \u00b7 Search",
+      "description": "Event-driven indexing and permission-aware search.",
+      "plane": "declared",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/release2",
+        "digest": "1f6c4fc9aedc6c67bb82f77099801bd7b7269343486d678bb0692227cd3f33fe",
+        "analyzer": "synthetic-fixture/1"
+      },
+      "properties": {
+        "date": "2026-09-12",
+        "release_type": "synthetic"
+      }
+    },
+    {
+      "id": "release3",
+      "kind": "release",
+      "label": "v0.3 \u00b7 Access isolation",
+      "description": "Contract checks for workspace boundaries.",
+      "plane": "declared",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/release3",
+        "digest": "71db2081e92f14594c0ca4097361ac3201a55a359fef3ec8b07f20f1d434133b",
+        "analyzer": "synthetic-fixture/1"
+      },
+      "properties": {
+        "date": "2026-10-21",
+        "release_type": "synthetic"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "5aaf93c06cc431bbc00f69d4ada04fe4fec7c074964e17f48f0dc1e60b61302f",
+      "from": "orbit",
+      "to": "portal",
+      "kind": "contains",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "5aaf93c06cc431bbc00f69d4ada04fe4fec7c074964e17f48f0dc1e60b61302f",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "607efea7f33c149794d376697a6cb106dcee32d815931741ad536a89af97ef21",
+      "from": "orbit",
+      "to": "gateway",
+      "kind": "contains",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "607efea7f33c149794d376697a6cb106dcee32d815931741ad536a89af97ef21",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "b46dccf97f66798f3110a6c8f8ccba7cadd01c2e84517ebfd43689b77037d6c4",
+      "from": "orbit",
+      "to": "identity",
+      "kind": "contains",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "b46dccf97f66798f3110a6c8f8ccba7cadd01c2e84517ebfd43689b77037d6c4",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "b1a7d6d87cfcaf244c72a4ccb459a8ca3a055f0f8abb91e70a4926d636f0e093",
+      "from": "orbit",
+      "to": "work",
+      "kind": "contains",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "b1a7d6d87cfcaf244c72a4ccb459a8ca3a055f0f8abb91e70a4926d636f0e093",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "b00cfd7374cda03d9af5e7797f0de458005ff059f6596d8f936f1c6f36582443",
+      "from": "orbit",
+      "to": "event",
+      "kind": "contains",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "b00cfd7374cda03d9af5e7797f0de458005ff059f6596d8f936f1c6f36582443",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "41ae025355ff183ccd9d9c225d0199c34a293394ac2dffdbf77f958dacfee43f",
+      "from": "orbit",
+      "to": "db",
+      "kind": "contains",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "41ae025355ff183ccd9d9c225d0199c34a293394ac2dffdbf77f958dacfee43f",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "db2b8c5b6929660d493931e02b2f4ac1d410c1d69f6ca5c647f13107cef61267",
+      "from": "orbit",
+      "to": "index",
+      "kind": "contains",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "db2b8c5b6929660d493931e02b2f4ac1d410c1d69f6ca5c647f13107cef61267",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "ae76d53a6a8fab475d340bb73a2f8617f6373cf79adbc77e398772b4cb780576",
+      "from": "orbit",
+      "to": "search",
+      "kind": "contains",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "ae76d53a6a8fab475d340bb73a2f8617f6373cf79adbc77e398772b4cb780576",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "b5b34529eeb3fde8e52c0bd073cf096d4b0b4df600fa46548312e72b87fdfe5f",
+      "from": "orbit",
+      "to": "worker",
+      "kind": "contains",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "b5b34529eeb3fde8e52c0bd073cf096d4b0b4df600fa46548312e72b87fdfe5f",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "549bc9cd9366ffaf00b9969aa72b8da22baa49f49c08daae9ae896f5a405b834",
+      "from": "orbit",
+      "to": "collaboration",
+      "kind": "contains",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "549bc9cd9366ffaf00b9969aa72b8da22baa49f49c08daae9ae896f5a405b834",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "4d0e678929c54c41b065f78cd6ae651f92de889add7dec745552470fd631829f",
+      "from": "orbit",
+      "to": "discovery",
+      "kind": "contains",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "4d0e678929c54c41b065f78cd6ae651f92de889add7dec745552470fd631829f",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "f1dee6c74a447ff7f9d7cafe2cb6740bf454d9262d06bbed9ec49c1ee1da0df2",
+      "from": "orbit",
+      "to": "security",
+      "kind": "contains",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "f1dee6c74a447ff7f9d7cafe2cb6740bf454d9262d06bbed9ec49c1ee1da0df2",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "1c417aca9cabeb96bd8d9593ffbd2a9d58b5fc51d4901ad75deb8843044af616",
+      "from": "orbit",
+      "to": "contracts",
+      "kind": "contains",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "1c417aca9cabeb96bd8d9593ffbd2a9d58b5fc51d4901ad75deb8843044af616",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "d9f766df78c9736e830c571f3fc7957ef4b89f17783867054c13f0d71cd3c0e2",
+      "from": "portal",
+      "to": "gateway",
+      "kind": "calls",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "d9f766df78c9736e830c571f3fc7957ef4b89f17783867054c13f0d71cd3c0e2",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "21add66476eee82ee3c93725fa92b53fdf5bf844dce068ba92454427c969468a",
+      "from": "gateway",
+      "to": "identity",
+      "kind": "depends_on",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "21add66476eee82ee3c93725fa92b53fdf5bf844dce068ba92454427c969468a",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "307405e156cb4ee7c7900161de3eeccf80e46de2a80dff4ae9ecde32590af695",
+      "from": "gateway",
+      "to": "work",
+      "kind": "calls",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "307405e156cb4ee7c7900161de3eeccf80e46de2a80dff4ae9ecde32590af695",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "26d7d90adf6956f6e0d00add76d16871d59910c0519612603c7ee2b486f4a2ae",
+      "from": "work",
+      "to": "db",
+      "kind": "writes",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "26d7d90adf6956f6e0d00add76d16871d59910c0519612603c7ee2b486f4a2ae",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "814cdd715d5fd859eddf0cc32b85a35f0fdf9a3b3216a1c7f1cee8c042b29ce5",
+      "from": "work",
+      "to": "event",
+      "kind": "publishes",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "814cdd715d5fd859eddf0cc32b85a35f0fdf9a3b3216a1c7f1cee8c042b29ce5",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "3640baac44fad3f6a9b99c90ace01c9116b089703353093f91603fb272a18fbb",
+      "from": "worker",
+      "to": "event",
+      "kind": "consumes",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "3640baac44fad3f6a9b99c90ace01c9116b089703353093f91603fb272a18fbb",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "4ac5e482e5d5cd9be9bb05c472291c7412126c22fcab41a5cb112c034ae2d910",
+      "from": "worker",
+      "to": "index",
+      "kind": "writes",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "4ac5e482e5d5cd9be9bb05c472291c7412126c22fcab41a5cb112c034ae2d910",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "71edbb77ab17ace0d7813a682fcd15ab46e4832109305f244c843cc4df6004f1",
+      "from": "search",
+      "to": "index",
+      "kind": "reads",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "71edbb77ab17ace0d7813a682fcd15ab46e4832109305f244c843cc4df6004f1",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "b5dc128b1bf9d975d7ec2fe34876006b60f4333ebb976883a40a3c069f6fd644",
+      "from": "search",
+      "to": "identity",
+      "kind": "depends_on",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "b5dc128b1bf9d975d7ec2fe34876006b60f4333ebb976883a40a3c069f6fd644",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "51252e25005301cc6dfc88539b6dab05bf3c7832122a5b08877f6787857dc445",
+      "from": "gateway",
+      "to": "search",
+      "kind": "calls",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "51252e25005301cc6dfc88539b6dab05bf3c7832122a5b08877f6787857dc445",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "ff8d94d87ea9edbeef8f8292de4e06663eebc12b2cc07ead4501585c077a9359",
+      "from": "work",
+      "to": "collaboration",
+      "kind": "implements",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "ff8d94d87ea9edbeef8f8292de4e06663eebc12b2cc07ead4501585c077a9359",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "55f9dfd2188e2c297beb48201b89e191538cca705ee907ca3466d138bff3b2a6",
+      "from": "search",
+      "to": "discovery",
+      "kind": "implements",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "55f9dfd2188e2c297beb48201b89e191538cca705ee907ca3466d138bff3b2a6",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "33ed81d70dc6b6d2d83ade77b481df98bab604fb3e867569c118d0fa5b488857",
+      "from": "contracts",
+      "to": "identity",
+      "kind": "tests",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "33ed81d70dc6b6d2d83ade77b481df98bab604fb3e867569c118d0fa5b488857",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "5b166b5e667dd1d578e0d7233fd69104a4b5192c99cee43be379e3d960268318",
+      "from": "contracts",
+      "to": "search",
+      "kind": "tests",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "5b166b5e667dd1d578e0d7233fd69104a4b5192c99cee43be379e3d960268318",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "37b9084fc5464cc5597beb78e285d7eadeec5f3224d783ed5ae9181f83e19396",
+      "from": "orbit",
+      "to": "release1",
+      "kind": "released",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "37b9084fc5464cc5597beb78e285d7eadeec5f3224d783ed5ae9181f83e19396",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "4c0faf670e2de2a713d7b990475469fae83157da5c0a7afcc2cb4d7c2b277bbb",
+      "from": "orbit",
+      "to": "release2",
+      "kind": "released",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "4c0faf670e2de2a713d7b990475469fae83157da5c0a7afcc2cb4d7c2b277bbb",
+        "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "c9ef3314c529565ae1564f231e5ec98ec9321407e5e964e0e537180ab50714b5",
+      "from": "orbit",
+      "to": "release3",
+      "kind": "released",
+      "basis": "confirmed",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/topology",
+        "digest": "c9ef3314c529565ae1564f231e5ec98ec9321407e5e964e0e537180ab50714b5",
+        "analyzer": "synthetic-fixture/1"
+      }
+    }
+  ],
+  "gaps": [
+    {
+      "scope": "synthetic demo",
+      "description": "This public example contains no company data. Impact paths are predictions. No product experiment is executed."
+    }
+  ]
+}
