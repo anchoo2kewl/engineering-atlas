@@ -13,7 +13,7 @@ async function api(path,options={}){
  const pin=summary&&!['/api/me','/api/summary','/api/revisions','/auth/logout'].includes(path.split('?')[0])&&!path.includes('revision=')?{'x-atlas-revision':summary.revision}:{};
  const response=await fetch(path,{...options,headers:{...pin,'Content-Type':'application/json',...(options.method?{'x-atlas-csrf':viewer?.csrf||''}:{}),...options.headers}});
  if(response.status===401){location.assign('/auth/login');throw new Error('Sign-in required');}
- if(!response.ok)throw new Error((await response.text()).slice(0,400));
+ if(!response.ok){if(response.status===404&&(path.startsWith('/api/node/')||path.startsWith('/api/source/')))throw new Error('This record is not in the selected capture. Choose another source.');throw new Error((await response.text()).slice(0,400));}
  return response.status===204?null:response.json();
 }
 function fixtureSummary(){const kinds={};fixture.nodes.forEach(n=>kinds[n.kind]=(kinds[n.kind]||0)+1);return {...fixture,revision:'demo-v1',nodes:fixture.nodes.length,edges:fixture.edges.length,kinds,projects:fixture.nodes.filter(n=>n.kind==='project')};}

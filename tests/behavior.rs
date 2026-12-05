@@ -416,3 +416,32 @@ async fn public_demo_uses_the_same_query_limits() {
         );
     }
 }
+
+#[test]
+fn change_how_to_questions_keep_the_subject_before_release_history() {
+    let g = graph();
+    let k = engineering_atlas::knowledge::Knowledge::build(&g);
+    let search = Search::build(&g, "fixed".into())
+        .unwrap()
+        .into_inner()
+        .unwrap();
+    let pack = k
+        .question(&g, &search, "fixed", "How do I change access control?", "")
+        .unwrap();
+    assert!(pack["recent_changes"].as_array().unwrap().is_empty());
+    assert_eq!(pack["evidence"][0]["id"], "guide-2");
+}
+
+#[test]
+fn human_source_prose_removes_formatting_without_losing_code_types() {
+    let mut n = graph()
+        .nodes
+        .into_iter()
+        .find(|n| n.id == "gateway")
+        .unwrap();
+    n.description=r#"<P class="x">Use <CODE>policy</CODE> and <a title="2 > 1" href="/docs">the guide</a>.</P><p>Keep Vec<String> and a < b and <p-value>.</p><br  /><em>Read more.</em>"#.into();
+    assert_eq!(
+        engineering_atlas::knowledge::purpose(&n),
+        "Use policy and the guide. Keep Vec<String> and a < b and <p-value>. Read more."
+    );
+}

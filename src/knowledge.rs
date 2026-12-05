@@ -45,24 +45,103 @@ pub fn purpose(node: &Node) -> String {
     if node.kind == "source" {
         return "A captured source excerpt. Open it to read the code or document.".into();
     }
-    let plain = [
-        "<code>",
-        "</code>",
-        "<br>",
-        "<br/>",
-        "<br />",
-        "<p>",
-        "</p>",
-        "<b>",
-        "</b>",
-        "<strong>",
-        "</strong>",
-    ]
-    .iter()
-    .fold(node.description.clone(), |value, tag| {
-        value.replace(tag, " ")
-    });
-    text(&plain, 280)
+    text(&plain_prose(&node.description), 280)
+}
+
+fn plain_prose(value: &str) -> String {
+    let tags = [
+        "a",
+        "abbr",
+        "b",
+        "blockquote",
+        "br",
+        "code",
+        "div",
+        "em",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "hr",
+        "i",
+        "li",
+        "ol",
+        "p",
+        "pre",
+        "small",
+        "span",
+        "strong",
+        "sub",
+        "sup",
+        "table",
+        "tbody",
+        "td",
+        "th",
+        "thead",
+        "tr",
+        "u",
+        "ul",
+    ];
+    let blocks = [
+        "blockquote",
+        "br",
+        "div",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "hr",
+        "li",
+        "ol",
+        "p",
+        "pre",
+        "table",
+        "tr",
+        "ul",
+    ];
+    let mut rest = value;
+    let mut out = String::new();
+    while let Some(start) = rest.find('<') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        let name = after
+            .trim_start_matches('/')
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let boundary = after.trim_start_matches('/')[name.len()..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_whitespace() || c == '/' || c == '>');
+        if boundary && tags.contains(&name.as_str()) {
+            let mut quote = None;
+            let mut end = None;
+            for (i, c) in after.char_indices().take(1024) {
+                if quote == Some(c) {
+                    quote = None;
+                } else if quote.is_none() && (c == '\'' || c == '"') {
+                    quote = Some(c);
+                } else if quote.is_none() && c == '>' {
+                    end = Some(i);
+                    break;
+                } else if quote.is_none() && c == '<' {
+                    break;
+                }
+            }
+            if let Some(end) = end {
+                if blocks.contains(&name.as_str()) {
+                    out.push(' ');
+                }
+                rest = &after[end + 1..];
+                continue;
+            }
+        }
+        out.push('<');
+        rest = after;
+    }
+    out.push_str(rest);
+    out
 }
 
 impl Knowledge {
@@ -138,11 +217,10 @@ impl Knowledge {
             .guides
             .iter()
             .map(|&i| &graph.nodes[i])
-            .filter(|n| project.is_empty() || n.evidence.source == project)
+            .filter(|n| !project.is_empty() && n.evidence.source == project)
             .collect();
         let overview = guides
             .iter()
-            .filter(|_| !project.is_empty())
             .find(|n| n.properties.get("topic").and_then(Value::as_str) == Some("overview"));
         let projects: Vec<_> = graph
             .nodes
@@ -162,7 +240,6 @@ impl Knowledge {
             .collect();
         let mut components: Vec<_> = guides
             .iter()
-            .filter(|_| !project.is_empty())
             .filter(|n| n.properties.get("topic").and_then(Value::as_str) == Some("component"))
             .take(6)
             .map(|n| self.card(graph, n))
@@ -297,11 +374,12 @@ impl Knowledge {
             .take(32)
             .collect();
         let wants_changes = terms.iter().any(|w| {
-            w.starts_with("chang")
+            w.starts_with("version")
                 || w.starts_with("recent")
                 || w.starts_with("releas")
-                || w.starts_with("version")
-        });
+                || matches!(w.as_str(), "history" | "changelog")
+        }) || question.to_ascii_lowercase().contains("what changed")
+            || question.to_ascii_lowercase().contains("what has changed");
         let recent_changes: Vec<_> = if wants_changes {
             let recent = self.changes(graph, project, 0);
             recent["changes"]
