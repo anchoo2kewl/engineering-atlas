@@ -268,6 +268,15 @@ fn human_briefs_hide_code_maps_and_questions_keep_citations_and_project_scope() 
     other.label = "Isolated access control".into();
     other.evidence.source = "Other company project".into();
     g.nodes.push(other);
+    g.nodes
+        .iter_mut()
+        .find(|n| n.id == "guide-2")
+        .unwrap()
+        .properties
+        .insert(
+            "sources".into(),
+            serde_json::json!(["other-project", "identity", "security"]),
+        );
     let knowledge = engineering_atlas::knowledge::Knowledge::build(&g);
     let brief = knowledge.brief(&g, "fixed", "Orbit · synthetic example");
     assert!(brief["components"].as_array().unwrap().len() <= 6);
