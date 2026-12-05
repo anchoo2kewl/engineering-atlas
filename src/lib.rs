@@ -1,4 +1,6 @@
+mod agent;
 pub mod auth;
+pub mod knowledge;
 pub mod model;
 pub mod search;
 pub mod store;
@@ -27,6 +29,7 @@ pub struct Dataset {
     pub graph: Arc<Graph>,
     pub search: Search,
     pub revision: String,
+    pub knowledge: knowledge::Knowledge,
 }
 pub struct App {
     pub store: Arc<Store>,
@@ -42,10 +45,12 @@ impl App {
             let search = Search::build(&graph, id.clone())?
                 .into_inner()
                 .map_err(|_| anyhow::anyhow!("search lock poisoned"))?;
+            let knowledge = knowledge::Knowledge::build(&graph);
             Some(Arc::new(Dataset {
                 graph: Arc::new(graph),
                 search,
                 revision: id,
+                knowledge,
             }))
         } else {
             None

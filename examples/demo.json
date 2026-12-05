@@ -284,6 +284,192 @@
         "date": "2026-10-21",
         "release_type": "synthetic"
       }
+    },
+    {
+      "id": "guide-0",
+      "kind": "guide",
+      "label": "Orbit",
+      "description": "A private place for a team to find and share company knowledge.",
+      "plane": "declared",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-0",
+        "digest": "26daced38fdbd6539371b260f9ac480e134b4fe179e07979a36ea4e53271b4d7",
+        "analyzer": "synthetic-human-guide/1"
+      },
+      "properties": {
+        "topic": "overview",
+        "sources": [
+          "orbit"
+        ],
+        "flow": [
+          "Sign in",
+          "Search team knowledge",
+          "Read the source"
+        ]
+      }
+    },
+    {
+      "id": "guide-1",
+      "kind": "guide",
+      "label": "Team portal",
+      "description": "The place where people search, read records, and manage their work.",
+      "plane": "declared",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-1",
+        "digest": "e994a1ac7344d4c70b2487fc6ba948a8b1cd72b5b7d5991192e746865aa33bb3",
+        "analyzer": "synthetic-human-guide/1"
+      },
+      "properties": {
+        "topic": "component",
+        "sources": [
+          "portal",
+          "gateway"
+        ]
+      }
+    },
+    {
+      "id": "guide-2",
+      "kind": "guide",
+      "label": "Access control",
+      "description": "Checks who can read each workspace before it returns a record.",
+      "plane": "declared",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-2",
+        "digest": "144d25c2960771eb2ff073b147a5908af94fead66bbb922bec7e5fb8ae035f22",
+        "analyzer": "synthetic-human-guide/1"
+      },
+      "properties": {
+        "topic": "component",
+        "sources": [
+          "identity",
+          "security"
+        ]
+      }
+    },
+    {
+      "id": "guide-3",
+      "kind": "guide",
+      "label": "Search",
+      "description": "Finds useful records and shows the evidence behind each result.",
+      "plane": "declared",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-3",
+        "digest": "2a6b52831e95e3acc55b33d8f8160697fb63a6b3d976b7d7eda06ae97e390bf1",
+        "analyzer": "synthetic-human-guide/1"
+      },
+      "properties": {
+        "topic": "component",
+        "sources": [
+          "search",
+          "index",
+          "worker"
+        ]
+      }
+    },
+    {
+      "id": "guide-4",
+      "kind": "guide",
+      "label": "Knowledge store",
+      "description": "Keeps product records and the changes that led to the current version.",
+      "plane": "declared",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-4",
+        "digest": "3297c8ccba4aedfd67d0066730139b6364ecbf6fe04d052102f016d4764b85ce",
+        "analyzer": "synthetic-human-guide/1"
+      },
+      "properties": {
+        "topic": "component",
+        "sources": [
+          "db",
+          "work",
+          "event"
+        ]
+      }
+    },
+    {
+      "id": "guide-5",
+      "kind": "guide",
+      "label": "Keep workspaces separate",
+      "description": "Access checks now keep each workspace separate. The captured tests check this boundary.",
+      "plane": "declared",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-5",
+        "digest": "cf8dc063932c5aa9dd0a8c09a3ef693532f20a58708bd79420d869c94b302037",
+        "analyzer": "synthetic-human-guide/1"
+      },
+      "properties": {
+        "topic": "change",
+        "sources": [
+          "release3",
+          "contracts"
+        ],
+        "date": "2026-10-21"
+      }
+    },
+    {
+      "id": "guide-6",
+      "kind": "guide",
+      "label": "Find team knowledge",
+      "description": "Search and a shared index make team records easier to find.",
+      "plane": "declared",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-6",
+        "digest": "c2ac61066dbec2c68b6adcf9b60eea235e1c6b51e7bc8343b0f340a3210d3ab8",
+        "analyzer": "synthetic-human-guide/1"
+      },
+      "properties": {
+        "topic": "change",
+        "sources": [
+          "release2",
+          "search"
+        ],
+        "date": "2026-09-12"
+      }
+    },
+    {
+      "id": "guide-7",
+      "kind": "guide",
+      "label": "Start with a shared workspace",
+      "description": "The first release connects the team portal to its record store.",
+      "plane": "declared",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-7",
+        "digest": "a8b1a2fb18fa225e4d8d87e698bc07a29aa2a9ad85e6d266b2ac6b8692442fea",
+        "analyzer": "synthetic-human-guide/1"
+      },
+      "properties": {
+        "topic": "change",
+        "sources": [
+          "release1",
+          "portal",
+          "db"
+        ],
+        "date": "2026-08-04"
+      }
     }
   ],
   "edges": [
@@ -705,6 +891,258 @@
         "locator": "examples/topology",
         "digest": "c9ef3314c529565ae1564f231e5ec98ec9321407e5e964e0e537180ab50714b5",
         "analyzer": "synthetic-fixture/1"
+      }
+    },
+    {
+      "id": "guide-0-orbit",
+      "from": "guide-0",
+      "to": "orbit",
+      "kind": "describes",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-0",
+        "digest": "26daced38fdbd6539371b260f9ac480e134b4fe179e07979a36ea4e53271b4d7",
+        "analyzer": "synthetic-human-guide/1"
+      }
+    },
+    {
+      "id": "guide-1-portal",
+      "from": "guide-1",
+      "to": "portal",
+      "kind": "describes",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-1",
+        "digest": "e994a1ac7344d4c70b2487fc6ba948a8b1cd72b5b7d5991192e746865aa33bb3",
+        "analyzer": "synthetic-human-guide/1"
+      }
+    },
+    {
+      "id": "guide-1-gateway",
+      "from": "guide-1",
+      "to": "gateway",
+      "kind": "describes",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-1",
+        "digest": "e994a1ac7344d4c70b2487fc6ba948a8b1cd72b5b7d5991192e746865aa33bb3",
+        "analyzer": "synthetic-human-guide/1"
+      }
+    },
+    {
+      "id": "guide-2-identity",
+      "from": "guide-2",
+      "to": "identity",
+      "kind": "describes",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-2",
+        "digest": "144d25c2960771eb2ff073b147a5908af94fead66bbb922bec7e5fb8ae035f22",
+        "analyzer": "synthetic-human-guide/1"
+      }
+    },
+    {
+      "id": "guide-2-security",
+      "from": "guide-2",
+      "to": "security",
+      "kind": "describes",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-2",
+        "digest": "144d25c2960771eb2ff073b147a5908af94fead66bbb922bec7e5fb8ae035f22",
+        "analyzer": "synthetic-human-guide/1"
+      }
+    },
+    {
+      "id": "guide-3-search",
+      "from": "guide-3",
+      "to": "search",
+      "kind": "describes",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-3",
+        "digest": "2a6b52831e95e3acc55b33d8f8160697fb63a6b3d976b7d7eda06ae97e390bf1",
+        "analyzer": "synthetic-human-guide/1"
+      }
+    },
+    {
+      "id": "guide-3-index",
+      "from": "guide-3",
+      "to": "index",
+      "kind": "describes",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-3",
+        "digest": "2a6b52831e95e3acc55b33d8f8160697fb63a6b3d976b7d7eda06ae97e390bf1",
+        "analyzer": "synthetic-human-guide/1"
+      }
+    },
+    {
+      "id": "guide-3-worker",
+      "from": "guide-3",
+      "to": "worker",
+      "kind": "describes",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-3",
+        "digest": "2a6b52831e95e3acc55b33d8f8160697fb63a6b3d976b7d7eda06ae97e390bf1",
+        "analyzer": "synthetic-human-guide/1"
+      }
+    },
+    {
+      "id": "guide-4-db",
+      "from": "guide-4",
+      "to": "db",
+      "kind": "describes",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-4",
+        "digest": "3297c8ccba4aedfd67d0066730139b6364ecbf6fe04d052102f016d4764b85ce",
+        "analyzer": "synthetic-human-guide/1"
+      }
+    },
+    {
+      "id": "guide-4-work",
+      "from": "guide-4",
+      "to": "work",
+      "kind": "describes",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-4",
+        "digest": "3297c8ccba4aedfd67d0066730139b6364ecbf6fe04d052102f016d4764b85ce",
+        "analyzer": "synthetic-human-guide/1"
+      }
+    },
+    {
+      "id": "guide-4-event",
+      "from": "guide-4",
+      "to": "event",
+      "kind": "describes",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-4",
+        "digest": "3297c8ccba4aedfd67d0066730139b6364ecbf6fe04d052102f016d4764b85ce",
+        "analyzer": "synthetic-human-guide/1"
+      }
+    },
+    {
+      "id": "guide-5-release3",
+      "from": "guide-5",
+      "to": "release3",
+      "kind": "describes",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-5",
+        "digest": "cf8dc063932c5aa9dd0a8c09a3ef693532f20a58708bd79420d869c94b302037",
+        "analyzer": "synthetic-human-guide/1"
+      }
+    },
+    {
+      "id": "guide-5-contracts",
+      "from": "guide-5",
+      "to": "contracts",
+      "kind": "describes",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-5",
+        "digest": "cf8dc063932c5aa9dd0a8c09a3ef693532f20a58708bd79420d869c94b302037",
+        "analyzer": "synthetic-human-guide/1"
+      }
+    },
+    {
+      "id": "guide-6-release2",
+      "from": "guide-6",
+      "to": "release2",
+      "kind": "describes",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-6",
+        "digest": "c2ac61066dbec2c68b6adcf9b60eea235e1c6b51e7bc8343b0f340a3210d3ab8",
+        "analyzer": "synthetic-human-guide/1"
+      }
+    },
+    {
+      "id": "guide-6-search",
+      "from": "guide-6",
+      "to": "search",
+      "kind": "describes",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-6",
+        "digest": "c2ac61066dbec2c68b6adcf9b60eea235e1c6b51e7bc8343b0f340a3210d3ab8",
+        "analyzer": "synthetic-human-guide/1"
+      }
+    },
+    {
+      "id": "guide-7-release1",
+      "from": "guide-7",
+      "to": "release1",
+      "kind": "describes",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-7",
+        "digest": "a8b1a2fb18fa225e4d8d87e698bc07a29aa2a9ad85e6d266b2ac6b8692442fea",
+        "analyzer": "synthetic-human-guide/1"
+      }
+    },
+    {
+      "id": "guide-7-portal",
+      "from": "guide-7",
+      "to": "portal",
+      "kind": "describes",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-7",
+        "digest": "a8b1a2fb18fa225e4d8d87e698bc07a29aa2a9ad85e6d266b2ac6b8692442fea",
+        "analyzer": "synthetic-human-guide/1"
+      }
+    },
+    {
+      "id": "guide-7-db",
+      "from": "guide-7",
+      "to": "db",
+      "kind": "describes",
+      "basis": "inferred",
+      "evidence": {
+        "source": "Orbit \u00b7 synthetic example",
+        "revision": "demo-v1",
+        "locator": "examples/demo.json#guide-7",
+        "digest": "a8b1a2fb18fa225e4d8d87e698bc07a29aa2a9ad85e6d266b2ac6b8692442fea",
+        "analyzer": "synthetic-human-guide/1"
       }
     }
   ],

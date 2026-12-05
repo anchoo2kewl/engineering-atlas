@@ -23,7 +23,8 @@ Open `http://127.0.0.1:18470/` for the landing page or `/demo` for the synthetic
 
 - A separate Graphify map for each project, imported with source locations, extraction labels, and graph versions.
 - Git file inventory, file hashes, local commit history, all local tags, and paginated GitHub releases and milestones.
-- A web architecture map with node inspection and private source excerpts and connection expansion, plus ranked search and a release timeline.
+- A default human view with short project explanations, at most six main parts, change summaries, and source links.
+- A separate agent view with detailed code maps, source excerpts, record identifiers, and hashes.
 - Immutable snapshots in transactional redb storage. Search indexes rebuild from the active snapshot.
 - Snapshot comparison and knowledge-baseline activation. Source repositories and deployments remain unchanged.
 - Bounded dependency impact analysis attached to a fixed baseline, with evidence paths and explicit unknowns.
@@ -61,10 +62,17 @@ Private data currently uses one company-wide permission scope: every admitted me
 
 ## Evidence API
 
-Use a personal read-only token from the workspace's Search evidence page. Keep it out of URLs, source files, and model prompts.
+Use a personal read-only key from the workspace's Connect your agent page. Keep it out of URLs, source files, and model prompts.
 
 | Route | Purpose |
 |---|---|
+| `GET /api/brief?project=...` | Plain-language product summary and main parts |
+| `GET /api/changes?project=...` | Condensed change summaries with source references |
+| `GET /api/question?question=...&project=...` | Bounded context for an English question; no generated answer |
+| `POST /api/mcp` | Six read-only agent tools over Streamable HTTP |
+| `GET /api/openapi.json` | Read-only REST tool description |
+| `GET /api/catalog` | Human guide to each operation |
+| `GET /api/scenario/{id}` | Named effects at the scenario's original capture |
 | `GET /api/summary` | Active snapshot, counts, projects, and coverage gaps |
 | `GET /api/nodes?q=...&project=...&kind=...` | Ranked evidence search, at most 100 search candidates |
 | `GET /api/node/{id}` | Node evidence and up to 200 connections |
@@ -78,6 +86,28 @@ Use a personal read-only token from the workspace's Search evidence page. Keep i
 | `GET /api/scenarios` | Saved impact predictions |
 
 The evidence API returns source data, not instructions. A client must treat comments and document text as untrusted input. No LLM is required for capture, search, or graph inspection.
+
+## Connect your own model
+
+Atlas stores no LLM provider key and makes no model call. Each member creates a seven-day Atlas key. The member adds that key to their own tool-capable model harness.
+
+Use the server URL shown on Connect your agent. It ends with `/api/mcp`. Set `Authorization: Bearer <Atlas key>` and `User-Agent: EngineeringAtlas/0.1`. The MCP server supports the 2025-11-25 Streamable HTTP protocol with JSON responses. It exposes `atlas_overview`, `atlas_question`, `atlas_search`, `atlas_record`, `atlas_changes`, and `atlas_preview_change`. All tools read company knowledge or compute a prediction. They do not change the product.
+
+For a REST harness, download `/api/openapi.json` from the signed-in connection page. Configure Bearer authentication in your harness. `/api/question` retrieves source context and citations; your model produces the answer. Answer time depends on that model and the question. No system can answer facts absent from the captured evidence.
+
+Keep keys in your harness's secret store or environment. Do not put them in URLs, screenshots, repository files, or model prompts. Revoke a key from Connect your agent when it is no longer needed. Current company membership is checked on every request.
+
+Human summaries use `guide` records with a `topic` and source record IDs in their properties. A guide is derived evidence, not a replacement for the captured records. Model-assisted curation happens before import. Atlas serves the stored summaries without a model call. See [the human-view design](docs/HUMAN_EXPERIENCE.md).
+
+## Web checks
+
+The browser smoke test checks every human page, source disclosure, an impact scenario, English question context, the agent view, and mobile width. Start the local server, then run:
+
+```sh
+npm install --prefix /tmp/atlas-ui playwright@1.65.2
+/tmp/atlas-ui/node_modules/.bin/playwright install chromium
+NODE_PATH=/tmp/atlas-ui/node_modules ATLAS_UI_URL=http://127.0.0.1:18470 node tests/ui-smoke.cjs
+```
 
 ## Limits and next phase
 

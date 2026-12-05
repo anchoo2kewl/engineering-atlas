@@ -572,7 +572,16 @@ pub async fn require(State(state): State<Shared>, mut request: Request, next: Ne
                         .into_response();
                 }
             }
-            if request.method() != axum::http::Method::GET {
+            let read_only_mcp =
+                request.method() == axum::http::Method::POST && request.uri().path() == "/api/mcp";
+            if read_only_mcp
+                && request.headers().get(header::ORIGIN).is_some_and(|o| {
+                    o.to_str().ok() != state.auth.as_ref().map(|a| a.origin.as_str())
+                })
+            {
+                return (StatusCode::FORBIDDEN, "Invalid origin").into_response();
+            }
+            if request.method() != axum::http::Method::GET && !(read_only_mcp && v.bearer) {
                 let origin = request
                     .headers()
                     .get(header::ORIGIN)

@@ -349,3 +349,148 @@ async fn directory_filters_and_duplicate_or_partial_exports_fail_closed() {
     );
     assert!(auth.directory_members(page(vec![row], 2)).is_err());
 }
+
+#[tokio::test]
+async fn agent_keys_can_use_only_read_only_mcp_and_revocation_still_applies() {
+    let (state, _dir, sessions) = fixture().await;
+    let mut graph = state.store.graph("latest").unwrap();
+    let mut long = graph.nodes[0].clone();
+    long.id = "z".repeat(512);
+    long.label = "Long ID fixture".into();
+    graph.nodes.push(long);
+    let id = state.store.import(&graph).unwrap();
+    let search = crate::search::Search::build(&graph, id.clone())
+        .unwrap()
+        .into_inner()
+        .unwrap();
+    let knowledge = crate::knowledge::Knowledge::build(&graph);
+    *state.dataset.write().unwrap() = Some(Arc::new(crate::Dataset {
+        graph: Arc::new(graph),
+        search,
+        revision: id,
+        knowledge,
+    }));
+    let app = crate::router(state.clone());
+    let (raw, session) = &sessions[0];
+    let key_request = Request::builder()
+        .method("POST")
+        .uri("/api/token")
+        .header(header::COOKIE, format!("__Host-atlas-session={raw}"))
+        .header(header::ORIGIN, "https://engineering.example.com")
+        .header("x-atlas-csrf", &session.csrf)
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(key_request).await.unwrap();
+    let bytes = axum::body::to_bytes(response.into_body(), 10000)
+        .await
+        .unwrap();
+    let key: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let key = key["token"].as_str().unwrap();
+    let baseline = state.store.get::<String>("latest").unwrap().unwrap();
+    for (method, params) in [
+        (
+            "initialize",
+            serde_json::json!({"protocolVersion":"2025-11-25"}),
+        ),
+        ("tools/list", serde_json::json!({})),
+        (
+            "tools/call",
+            serde_json::json!({"name":"atlas_question","arguments":{"question":"How is access controlled?"}}),
+        ),
+        (
+            "tools/call",
+            serde_json::json!({"name":"atlas_record","arguments":{"id":"z".repeat(512)}}),
+        ),
+    ] {
+        let body = serde_json::json!({"jsonrpc":"2.0","id":1,"method":method,"params":params});
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/mcp")
+            .header(header::AUTHORIZATION, format!("Bearer {key}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let r = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(r.into_body(), 130000).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        if method == "tools/list" {
+            let tools = value["result"]["tools"].as_array().unwrap();
+            assert_eq!(tools.len(), 6);
+            assert!(
+                tools
+                    .iter()
+                    .all(|t| t["annotations"]["readOnlyHint"] == true)
+            );
+        }
+        if method == "tools/call" {
+            assert_eq!(value["result"]["isError"], false);
+        }
+        if method == "tools/call"
+            && value["result"]["structuredContent"]
+                .get("answer_generated")
+                .is_some()
+        {
+            assert_eq!(value["result"]["isError"], false);
+            let context = &value["result"]["structuredContent"];
+            assert_eq!(context["answer_generated"], false);
+            assert!(!context["evidence"].as_array().unwrap().is_empty());
+            assert!(serde_json::to_vec(context).unwrap().len() <= 60000);
+        }
+    }
+    for path in [
+        "/api/token",
+        "/api/import",
+        "/api/scenarios",
+        "/api/activate/latest",
+    ] {
+        let req = Request::builder()
+            .method("POST")
+            .uri(path)
+            .header(header::AUTHORIZATION, format!("Bearer {key}"))
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(req).await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+    }
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/mcp")
+        .header(header::AUTHORIZATION, format!("Bearer {key}"))
+        .header(header::ORIGIN, "https://attacker.example")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+        ))
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(req).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        state.store.get::<String>("latest").unwrap().unwrap(),
+        baseline
+    );
+    let mut token = state
+        .store
+        .get::<ApiToken>(&format!("token:{}", hash(key.as_bytes())))
+        .unwrap()
+        .unwrap();
+    token.session.expires = 0;
+    state
+        .store
+        .put(&format!("token:{}", hash(key.as_bytes())), &token)
+        .unwrap();
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/mcp")
+        .header(header::AUTHORIZATION, format!("Bearer {key}"))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        app.oneshot(req).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+}

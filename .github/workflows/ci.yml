@@ -12,4 +12,15 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: python3 -m unittest discover -s tests -p 'test_*.py'
-      - run: node --check web/app.js
+      - run: node --check web/app.js && node --check web/human.js
+      - run: npm install --prefix /tmp/atlas-ui playwright@1.65.2
+      - run: /tmp/atlas-ui/node_modules/.bin/playwright install --with-deps chromium
+      - run: cargo build --locked
+      - name: Check the human and agent web views
+        env:
+          NODE_PATH: /tmp/atlas-ui/node_modules
+          ATLAS_UI_URL: http://127.0.0.1:18473
+        run: |
+          ATLAS_LISTEN=127.0.0.1:18473 ATLAS_DATABASE=/tmp/atlas-ci.redb target/debug/engineering-atlas serve > /tmp/atlas-ci.log 2>&1 &
+          curl --silent --fail --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1:18473/health
+          node tests/ui-smoke.cjs

@@ -23,8 +23,8 @@ use crate::{
     store::Revision,
 };
 
-type ApiResult = Result<Json<Value>, (StatusCode, String)>;
-fn err(e: impl std::fmt::Display) -> (StatusCode, String) {
+pub(crate) type ApiResult = Result<Json<Value>, (StatusCode, String)>;
+pub(crate) fn err(e: impl std::fmt::Display) -> (StatusCode, String) {
     eprintln!("request failed: {e}");
     (
         StatusCode::BAD_REQUEST,
@@ -37,6 +37,15 @@ pub fn router(state: Shared) -> Router {
         .route(
             "/workspace",
             get(|| async { Html(include_str!("../web/workspace.html")) }),
+        )
+        .route("/api/brief", get(crate::agent::brief))
+        .route("/api/changes", get(crate::agent::changes))
+        .route("/api/question", get(crate::agent::question))
+        .route("/api/catalog", get(crate::agent::catalog))
+        .route("/api/openapi.json", get(crate::agent::openapi))
+        .route(
+            "/api/mcp",
+            get(crate::agent::mcp_info).post(crate::agent::mcp),
         )
         .route("/api/me", get(me))
         .route("/api/summary", get(summary))
@@ -55,6 +64,7 @@ pub fn router(state: Shared) -> Router {
         )
         .route("/api/activate/{id}", post(activate))
         .route("/api/scenarios", get(scenarios).post(scenario))
+        .route("/api/scenario/{id}", get(scenario_detail))
         .route("/api/token", post(token))
         .route("/api/tokens", get(tokens))
         .route("/api/tokens/{id}/revoke", post(revoke_token))
@@ -70,6 +80,9 @@ pub fn router(state: Shared) -> Router {
             "/demo",
             get(|| async { Html(include_str!("../web/workspace.html")) }),
         )
+        .route("/demo/brief", get(crate::agent::demo_brief))
+        .route("/demo/changes", get(crate::agent::demo_changes))
+        .route("/demo/question", get(crate::agent::demo_question))
         .route(
             "/demo/graph",
             get(|| async {
@@ -94,6 +107,15 @@ pub fn router(state: Shared) -> Router {
                 (
                     [(header::CONTENT_TYPE, "text/javascript")],
                     include_str!("../web/app.js"),
+                )
+            }),
+        )
+        .route(
+            "/assets/human.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../web/human.js"),
                 )
             }),
         )
@@ -161,7 +183,7 @@ async fn headers(request: Request, next: Next) -> Response {
     response
 }
 
-fn data(s: &Shared) -> Result<Arc<Dataset>, (StatusCode, String)> {
+pub(crate) fn data(s: &Shared) -> Result<Arc<Dataset>, (StatusCode, String)> {
     s.dataset.read().map_err(err)?.clone().ok_or((
         StatusCode::NOT_FOUND,
         "No snapshot has been imported yet".into(),
@@ -283,7 +305,16 @@ async fn node(
         .filter(|e| e.from == id || e.to == id)
         .take(200)
         .collect();
-    Ok(Json(json!({"revision":revision,"node":n,"edges":edges})))
+    let active = data(&s)?;
+    let human = if active.revision == revision {
+        active.knowledge.record(&graph, &id)
+    } else {
+        crate::knowledge::Knowledge::build(&graph).record(&graph, &id)
+    }
+    .map_err(err)?;
+    Ok(Json(
+        json!({"revision":revision,"node":n,"edges":edges,"human":human}),
+    ))
 }
 
 async fn source(
@@ -443,7 +474,13 @@ struct Compare {
     base: String,
     candidate: Option<String>,
 }
-async fn diff(State(s): State<Shared>, Query(q): Query<Compare>) -> ApiResult {
+async fn diff(State(s): State<Shared>, Query(mut q): Query<Compare>) -> ApiResult {
+    if q.base == "latest" || q.candidate.as_deref() == Some("latest") {
+        return Err(err("select fixed captures"));
+    }
+    if q.candidate.is_none() {
+        q.candidate = Some(data(&s)?.revision.clone());
+    }
     let store = s.store.clone();
     tokio::task::spawn_blocking(move || compare(&store, q))
         .await
@@ -583,15 +620,17 @@ async fn install(s: &Shared, graph: Arc<Graph>) -> Result<String, (StatusCode, S
         let search = Search::build(&graph, id.clone())?
             .into_inner()
             .map_err(|_| anyhow::anyhow!("search lock poisoned"))?;
+        let knowledge = crate::knowledge::Knowledge::build(&graph);
+        state.store.import(&graph)?;
         let mut active = state
             .dataset
             .write()
             .map_err(|_| anyhow::anyhow!("dataset lock poisoned"))?;
-        state.store.import(&graph)?;
         *active = Some(Arc::new(Dataset {
             graph,
             search,
             revision: id.clone(),
+            knowledge,
         }));
         Ok::<_, anyhow::Error>(id)
     })
@@ -647,6 +686,25 @@ async fn scenarios(State(s): State<Shared>) -> ApiResult {
         json!({"scenarios":s.store.list::<Scenario>("scenario:").map_err(err)?}),
     ))
 }
+async fn scenario_detail(State(s): State<Shared>, Path(id): Path<String>) -> ApiResult {
+    let scenario = s
+        .store
+        .get::<Scenario>(&format!("scenario:{id}"))
+        .map_err(err)?
+        .ok_or((StatusCode::NOT_FOUND, "Scenario not found".into()))?;
+    let (revision, graph) = snapshot(&s, Some(scenario.proposal.base.clone())).await?;
+    let wanted: HashSet<_> = scenario
+        .effects
+        .iter()
+        .take(8)
+        .map(|e| e.node.as_str())
+        .collect();
+    let effects:Vec<_>=graph.nodes.iter().filter(|n|wanted.contains(n.id.as_str())).map(|n|json!({"id":n.id,"title":crate::knowledge::title(n),"summary":crate::knowledge::purpose(n)})).collect();
+    Ok(Json(
+        json!({"revision":revision,"total":scenario.effects.len(),"effects":effects,"status":scenario.status}),
+    ))
+}
+
 async fn scenario(
     State(s): State<Shared>,
     Extension(v): Extension<Viewer>,

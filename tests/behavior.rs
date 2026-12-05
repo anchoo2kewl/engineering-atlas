@@ -151,6 +151,12 @@ async fn private_data_is_closed_without_sso_and_demo_is_synthetic() {
     let app = router(App::new(store, None).unwrap());
     for path in [
         "/api/summary",
+        "/api/brief",
+        "/api/changes",
+        "/api/question?question=access",
+        "/api/catalog",
+        "/api/openapi.json",
+        "/api/mcp",
         "/api/nodes?q=identity",
         "/api/subgraph",
         "/api/source/identity",
@@ -251,4 +257,80 @@ fn online_backup_is_a_consistent_snapshot_and_keeps_private_permissions() {
         restored.get::<String>("test:private").unwrap().unwrap(),
         "private value"
     );
+}
+
+#[test]
+fn human_briefs_hide_code_maps_and_questions_keep_citations_and_project_scope() {
+    let mut g = graph();
+    let mut other = g.nodes[0].clone();
+    other.id = "other-project".into();
+    other.kind = "document".into();
+    other.label = "Isolated access control".into();
+    other.evidence.source = "Other company project".into();
+    g.nodes.push(other);
+    let knowledge = engineering_atlas::knowledge::Knowledge::build(&g);
+    let brief = knowledge.brief(&g, "fixed", "Orbit · synthetic example");
+    assert!(brief["components"].as_array().unwrap().len() <= 6);
+    assert!(brief["curated"].as_bool().unwrap());
+    assert!(brief["flow"].as_array().unwrap().len() <= 5);
+    let search = Search::build(&g, "fixed".into())
+        .unwrap()
+        .into_inner()
+        .unwrap();
+    let result = knowledge
+        .question(
+            &g,
+            &search,
+            "fixed",
+            "How does access control work?",
+            "Orbit · synthetic example",
+        )
+        .unwrap();
+    assert_eq!(result["answer_generated"], false);
+    assert!(serde_json::to_vec(&result).unwrap().len() <= 60000);
+    assert!(
+        result["evidence"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|n| n["source"]["source"] == "Orbit · synthetic example")
+    );
+    assert!(
+        result["evidence"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["id"] == "identity" || n["id"] == "security")
+    );
+    assert!(
+        knowledge
+            .question(&g, &search, "fixed", "?", "missing")
+            .is_err()
+    );
+    assert!(
+        knowledge
+            .question(&g, &search, "fixed", &"a".repeat(2001), "")
+            .is_err()
+    );
+}
+
+#[test]
+fn human_change_summaries_keep_new_and_unrelated_records_visible() {
+    let mut g = graph();
+    let mut new = g.nodes.iter().find(|n| n.id == "release3").unwrap().clone();
+    new.id = "fresh-release".into();
+    new.label = "A new feature".into();
+    new.properties
+        .insert("date".into(), serde_json::json!("2027-01-01"));
+    g.nodes.push(new);
+    let mut other = g.nodes.iter().find(|n| n.id == "release2").unwrap().clone();
+    other.id = "other-release".into();
+    other.evidence.source = "Other project".into();
+    g.nodes.push(other);
+    let k = engineering_atlas::knowledge::Knowledge::build(&g);
+    let r = k.changes(&g, "", 0);
+    let rows = r["changes"].as_array().unwrap();
+    assert!(rows.iter().any(|n| n["id"] == "fresh-release"));
+    assert!(rows.iter().any(|n| n["id"] == "other-release"));
+    assert!(rows.iter().any(|n| n["kind"] == "guide"));
 }

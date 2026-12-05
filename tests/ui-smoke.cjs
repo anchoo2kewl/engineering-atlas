@@ -1,0 +1,46 @@
+const { chromium } = require('playwright');
+(async () => {
+  const base = process.env.ATLAS_UI_URL || 'http://127.0.0.1:18473';
+  const browser = await chromium.launch({ headless: true, ...(process.env.ATLAS_BROWSER_CHANNEL ? { channel: process.env.ATLAS_BROWSER_CHANNEL } : {}) });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(base + '/demo');
+    await page.getByRole('heading', { name: 'Your product, at a glance', exact: true }).waitFor();
+    if (await page.locator('.graph-node').count()) throw new Error('Human view exposes the raw graph');
+    await page.getByRole('button', { name: 'How it works', exact: true }).click();
+    await page.getByRole('button', { name: /See how it works/ }).click();
+    await page.getByRole('heading', { name: 'The main parts', exact: true }).waitFor();
+    const count = await page.locator('.human-card').count();
+    if (count < 1 || count > 6) throw new Error('Human component view is not bounded');
+    await page.locator('.human-card').filter({ hasText: 'Access control' }).getByRole('button', { name: /Learn more/ }).click();
+    await page.getByRole('dialog').waitFor();
+    if (await page.locator('#detail dl.facts').isVisible()) throw new Error('Technical fields are visible by default');
+    await page.getByRole('dialog').getByRole('button', { name: 'Try a change here', exact: true }).click();
+    await page.getByLabel('What would you change?').fill('Add a customer permission');
+    await page.getByRole('button', { name: 'Check possible effects', exact: true }).click();
+    await page.getByRole('heading', { name: 'Parts that may need attention', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'What changed', exact: true }).click();
+    await page.getByRole('heading', { name: 'Keep workspaces separate', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Find answers', exact: true }).click();
+    await page.getByRole('button', { name: 'How is access controlled?', exact: true }).click();
+    await page.getByRole('heading', { name: 'Useful context for your question', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Connect your agent', exact: true }).click();
+    await page.getByRole('heading', { name: 'Give your agent the product context.', exact: true }).waitFor();
+    if (!await page.getByRole('button', { name: 'Create Atlas API key', exact: true }).isDisabled()) throw new Error('Public demo can create a company key');
+    await page.getByRole('button', { name: 'Saved captures', exact: true }).click();
+    await page.getByRole('heading', { name: 'Saved product knowledge', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Agent view', exact: true }).click();
+    await page.getByRole('button', { name: 'Architecture', exact: true }).click();
+    await page.locator('.graph-node').first().waitFor();
+    await page.getByRole('button', { name: 'Human view', exact: true }).click();
+    await page.getByRole('heading', { name: 'The main parts', exact: true }).waitFor();
+    if (process.env.ATLAS_SCREENSHOT_DIR) await page.screenshot({ path: process.env.ATLAS_SCREENSHOT_DIR + '/human-map.png', fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error('Mobile view overflows');
+    if (process.env.ATLAS_SCREENSHOT_DIR) await page.screenshot({ path: process.env.ATLAS_SCREENSHOT_DIR + '/human-mobile.png', fullPage: true });
+    if (errors.length) throw new Error(errors.join('\n'));
+    console.log('PASS human pages, six-part map, hidden technical detail, impact, changes, question context, agent connection, agent view, mobile');
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exit(1); });
