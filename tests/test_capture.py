@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 spec=importlib.util.spec_from_file_location('capture',Path(__file__).parents[1]/'tools/capture.py')
 module=importlib.util.module_from_spec(spec)
@@ -36,6 +37,25 @@ class CaptureTest(unittest.TestCase):
         long=module.source_chunks(('界'*20000).encode())
         self.assertEqual(long[0][4],1)
         self.assertLessEqual(len(long[0][2].encode()),16000)
+
+    def test_scanner_findings_keep_chunk_boundaries_and_lines(self):
+        nodes=[{'description':'first\nprivate-a\n','properties':{}},{'description':'private-b\nlast','properties':{}}]
+        self.assertEqual(module.apply_source_findings(nodes,[1,4],[{'StartLine':2,'EndLine':4}]),2)
+        self.assertEqual(nodes[0]['description'].splitlines()[0],'first')
+        self.assertEqual(nodes[1]['description'].splitlines()[-1],'last')
+        self.assertNotIn('private-a',nodes[0]['description']);self.assertNotIn('private-b',nodes[1]['description'])
+        self.assertEqual(nodes[0]['properties']['redacted_lines'],1)
+
+    def test_scanner_absence_omits_sources_and_clean_null_report_is_valid(self):
+        graph={'nodes':[{'id':'source','kind':'source','description':'safe','properties':{}}], 'edges':[{'from':'source','to':'file'}], 'gaps':[]}
+        with mock.patch.object(module.shutil,'which',return_value=None):module.scan_sources(graph)
+        self.assertEqual(graph['nodes'],[]);self.assertEqual(graph['edges'],[]);self.assertTrue(graph['gaps'])
+        graph={'nodes':[{'id':'source','kind':'source','description':'safe','properties':{}}], 'edges':[], 'gaps':[]}
+        def clean(args,**kwargs):
+            Path(args[args.index('--report-path')+1]).write_text('null')
+            return subprocess.CompletedProcess(args,0)
+        with mock.patch.object(module.shutil,'which',return_value='/fake/gitleaks'),mock.patch.object(module.subprocess,'run',side_effect=clean):module.scan_sources(graph)
+        self.assertEqual(graph['nodes'][0]['description'],'safe')
 
     def test_capture_keeps_source_hashes_and_excludes_secret_paths(self):
         with tempfile.TemporaryDirectory() as tmp:

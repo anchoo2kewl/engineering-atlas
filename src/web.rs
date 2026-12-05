@@ -385,6 +385,8 @@ async fn subgraph(State(s): State<Shared>, Query(f): Query<Neighborhood>) -> Api
                         | "module"
                         | "map"
                         | "service"
+                        | "component"
+                        | "external"
                         | "data"
                         | "capability"
                         | "constraint"

@@ -1,5 +1,6 @@
 """Read-only Git and Graphify capture. Private captures belong outside the source checkout."""
 import argparse
+import bisect
 import datetime
 import hashlib
 import json
@@ -70,6 +71,47 @@ def source_chunks(body):
         if end:private_key=False
     if lines:chunks.append((start,start+len(lines)-1,''.join(lines),redactions,truncated))
     return chunks
+
+
+def apply_source_findings(sources, starts, findings):
+    blocked={}
+    for item in findings:
+        for line in range(item['StartLine'],item['EndLine']+1):
+            index=bisect.bisect_right(starts,line)-1
+            if index>=0:blocked.setdefault(index,set()).add(line-starts[index])
+    count=0
+    for index,lines in blocked.items():
+        node=sources[index];text=node['description'].split('\n')
+        for line in lines:
+            if 0<=line<len(text) and text[line] and text[line] not in ('[REDACTED: sensitive source line]','[REDACTED: credential scanner finding]'):
+                text[line]='[REDACTED: credential scanner finding]';count+=1
+                node['properties']['redacted_lines']=node['properties'].get('redacted_lines',0)+1
+        node['description']='\n'.join(text)
+    return count
+
+
+def scan_sources(graph):
+    sources=[n for n in graph['nodes'] if n['kind']=='source']
+    if not sources:return
+    scanner=shutil.which('gitleaks')
+    if not scanner:
+        omitted={n['id'] for n in sources}
+        graph['nodes']=[n for n in graph['nodes'] if n['id'] not in omitted]
+        graph['edges']=[e for e in graph['edges'] if e['from'] not in omitted and e['to'] not in omitted]
+        graph['gaps'].append({'scope':'source excerpts','description':'Source text was omitted because Gitleaks is unavailable. Install Gitleaks before source capture.'})
+        return
+    with tempfile.TemporaryDirectory(prefix='atlas-source-scan-') as tmp:
+        root=Path(tmp);text=root/'source.txt';report=root/'report.json';starts=[];line=1
+        fd=os.open(text,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        with os.fdopen(fd,'w') as stream:
+            for node in sources:
+                starts.append(line);stream.write(node['description']+'\n');line+=node['description'].count('\n')+1
+        result=subprocess.run([scanner,'dir',str(text),'--no-banner','--redact','--report-format','json','--report-path',str(report)],capture_output=True)
+        if result.returncode not in (0,1) or not report.exists():raise RuntimeError('Source credential scan failed; capture was not written')
+        findings=json.loads(report.read_text()) or []
+        if not isinstance(findings,list) or (result.returncode==1 and not findings):raise RuntimeError('Invalid source scanner report')
+        count=apply_source_findings(sources,starts,findings)
+        graph['gaps'].append({'scope':'source excerpts','description':f'Gitleaks checked captured source text and redacted {count} additional source lines. A scanner does not prove that all confidential values are absent.'})
 
 
 def run(args, cwd=None, binary=False):
@@ -257,6 +299,7 @@ def capture(argv=None):
             raise RuntimeError(f'Source revision changed during capture: {name}')
         print(f'{name}: {len(files)} files, {len(commits)} commits, {len(tags)} tags', file=sys.stderr)
     graph['gaps'].append({'scope': 'product', 'description': 'Code maps show extracted and inferred relations. Product capabilities, runtime coverage, and deployment truth require separate evidence. Scenario impact is a bounded prediction, not execution or a causal guarantee.'})
+    scan_sources(graph)
     graph['nodes'].sort(key=lambda n: (n['kind'] != 'project', n['evidence']['source'], n['kind'], n['label'], n['id']))
     graph['edges'].sort(key=lambda e: e['id'])
     out = Path(args.output)

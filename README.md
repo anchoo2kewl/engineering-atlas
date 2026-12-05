@@ -8,7 +8,7 @@ The public demo contains a synthetic product. Company captures never belong in t
 
 ## Run
 
-Requires stable Rust and Python 3. Install Graphify separately to create code maps. GitHub history import also requires an authenticated `gh` CLI with read access to the selected repositories.
+Requires stable Rust and Python 3. Install Gitleaks 8.19 or later to include source excerpts; capture omits source text without it. Install Graphify separately to create code maps. GitHub history import also requires an authenticated `gh` CLI with read access to the selected repositories.
 
 ```sh
 cargo test --locked
