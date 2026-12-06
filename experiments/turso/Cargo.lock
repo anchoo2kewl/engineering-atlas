@@ -150,6 +150,7 @@ name = "atlas-turso-experiment"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "axum",
  "engineering-atlas",
  "redb",
  "rustls",
@@ -157,6 +158,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "tower",
  "turso",
  "url",
  "zstd",

@@ -38,6 +38,21 @@ async fn main() -> Result<()> {
         .map_err(|_| anyhow::anyhow!("TLS provider already selected"))?;
     let args: Vec<_> = std::env::args().collect();
     match args.get(1).map(String::as_str).unwrap_or("") {
+        "evaluate-http" => {
+            ensure!(
+                args.len() == 4,
+                "evaluate-http bundle.json fresh-database-path"
+            );
+            let mut line = String::new();
+            std::io::stdin().read_line(&mut line)?;
+            #[derive(Deserialize)]
+            struct Secret {
+                token: String,
+            }
+            let secret: Secret = serde_json::from_str(&line)?;
+            atlas_turso_experiment::evaluation::serve(&args[2], Path::new(&args[3]), &secret.token)
+                .await?;
+        }
         "storage" => {
             ensure!(
                 args.len() == 5,

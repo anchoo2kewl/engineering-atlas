@@ -15,6 +15,7 @@ def embed_changed(model, texts, cache, signature):
     hits = sum(key in cache for key in keys)
     missing = dict.fromkeys(key for key in keys if key not in cache)
     text_by_key = dict(zip(keys, texts, strict=True))
+    missing = sorted(missing, key=lambda key: len(text_by_key[key]))
     if missing:
         for key, vector in zip(missing, model.embed([text_by_key[k] for k in missing], batch_size=64), strict=True):
             cache[key] = vector.tolist()

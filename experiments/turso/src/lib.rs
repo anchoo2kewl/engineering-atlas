@@ -1,3 +1,5 @@
+pub mod evaluation;
+
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::{collections::HashMap, io::Write, path::Path};
@@ -123,19 +125,7 @@ impl Candidate {
 
     // shortcut: exact vector scan, evaluate an indexed engine before a large vector rollout.
     pub async fn search(&self, vector: &[f32], project: &str, limit: usize) -> Result<Vec<String>> {
-        validate_vector(vector)?;
-        ensure!((1..=100).contains(&limit), "invalid result limit");
-        let query = serde_json::to_string(vector)?;
-        let mut rows = if project.is_empty() {
-            self.conn.query("SELECT id FROM documents WHERE model = ? ORDER BY vector_distance_cos(embedding, vector32(?)), id LIMIT ?", (MODEL, query, limit as i64)).await?
-        } else {
-            self.conn.query("SELECT id FROM documents WHERE project = ? AND model = ? ORDER BY vector_distance_cos(embedding, vector32(?)), id LIMIT ?", (project, MODEL, query, limit as i64)).await?
-        };
-        let mut ids = Vec::new();
-        while let Some(row) = rows.next().await? {
-            ids.push(row.get(0)?);
-        }
-        Ok(ids)
+        vector_query(&self.conn, vector, project, limit).await
     }
 
     pub async fn upsert(&self, docs: &[Document]) -> Result<usize> {
@@ -178,6 +168,27 @@ impl Candidate {
         tx.commit().await?;
         Ok(writes)
     }
+}
+
+pub async fn vector_query(
+    conn: &Connection,
+    vector: &[f32],
+    project: &str,
+    limit: usize,
+) -> Result<Vec<String>> {
+    validate_vector(vector)?;
+    ensure!((1..=100).contains(&limit), "invalid result limit");
+    let query = serde_json::to_string(vector)?;
+    let mut rows = if project.is_empty() {
+        conn.query("SELECT id FROM documents WHERE model = ? ORDER BY vector_distance_cos(embedding, vector32(?)), id LIMIT ?", (MODEL, query, limit as i64)).await?
+    } else {
+        conn.query("SELECT id FROM documents WHERE project = ? AND model = ? ORDER BY vector_distance_cos(embedding, vector32(?)), id LIMIT ?", (project, MODEL, query, limit as i64)).await?
+    };
+    let mut ids = Vec::new();
+    while let Some(row) = rows.next().await? {
+        ids.push(row.get(0)?);
+    }
+    Ok(ids)
 }
 
 pub fn fuse(a: &[String], b: &[String], limit: usize) -> Vec<String> {
