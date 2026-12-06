@@ -29,6 +29,22 @@ pub fn validate_vector(vector: &[f32]) -> Result<()> {
     Ok(())
 }
 
+pub fn loopback_sync_url(value: &str) -> Result<()> {
+    let url = url::Url::parse(value)?;
+    ensure!(
+        url.scheme() == "http"
+            && url.host_str() == Some("127.0.0.1")
+            && url.port().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.path() == "/"
+            && url.query().is_none()
+            && url.fragment().is_none(),
+        "experiment sync is loopback-only"
+    );
+    Ok(())
+}
+
 pub struct Candidate {
     pub db: Database,
     pub conn: Connection,
@@ -184,6 +200,15 @@ mod tests {
     use super::*;
     #[test]
     fn vector_boundary_and_fusion() {
+        assert!(loopback_sync_url("http://127.0.0.1:18479").is_ok());
+        for url in [
+            "http://127.0.0.1:80@outside.example",
+            "http://example.com:18479",
+            "https://127.0.0.1:18479",
+            "http://127.0.0.1:18479/private",
+        ] {
+            assert!(loopback_sync_url(url).is_err());
+        }
         assert!(validate_vector(&[0.0; DIMENSIONS]).is_err());
         assert!(validate_vector(&[1.0; 3]).is_err());
         assert!(validate_vector(&[f32::NAN; DIMENSIONS]).is_err());

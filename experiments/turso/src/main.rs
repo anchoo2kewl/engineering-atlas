@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, ensure};
-use atlas_turso_experiment::{Candidate, Document, fuse};
-use engineering_atlas::{knowledge::Knowledge, model::Graph, search::Search, store::Store};
+use atlas_turso_experiment::{Candidate, Document, fuse, loopback_sync_url};
+use engineering_atlas::{model::Graph, search::Search, store::Store};
+use redb::ReadableDatabase;
 use serde::Deserialize;
 use serde_json::json;
 use std::{
@@ -157,7 +158,6 @@ async fn main() -> Result<()> {
                 .into_inner()
                 .map_err(|_| anyhow::anyhow!("search lock"))?;
             let text_build_ms = start.elapsed().as_secs_f64() * 1000.0;
-            let knowledge = Knowledge::build(&bundle.graph);
             emit(
                 json!({"ready":true,"documents":bundle.documents.len(),"written":written,"vector_import_ms":vector_import_ms,"unchanged_ms":unchanged_ms,"text_build_ms":text_build_ms}),
             )?;
@@ -182,19 +182,6 @@ async fn main() -> Result<()> {
                             .await?,
                         5,
                     ),
-                    "context" => {
-                        let pack = knowledge.question(
-                            &bundle.graph,
-                            &search,
-                            &search.revision,
-                            &request.question,
-                            &request.project,
-                        )?;
-                        emit(
-                            json!({"context":pack,"retrieval_ms":start.elapsed().as_secs_f64()*1000.0}),
-                        )?;
-                        continue;
-                    }
                     _ => anyhow::bail!("unknown search mode"),
                 };
                 emit(json!({"ids":ids,"retrieval_ms":start.elapsed().as_secs_f64()*1000.0}))?;
@@ -205,10 +192,7 @@ async fn main() -> Result<()> {
                 args.len() == 4,
                 "sync http://127.0.0.1:PORT fresh-directory"
             );
-            ensure!(
-                args[2].starts_with("http://127.0.0.1:"),
-                "experiment sync is loopback-only"
-            );
+            loopback_sync_url(&args[2])?;
             let root = Path::new(&args[3]);
             ensure!(!root.exists(), "use a fresh sync directory");
             std::fs::create_dir_all(root)?;
@@ -308,8 +292,10 @@ async fn main() -> Result<()> {
                     db.graph(&id)?.digest()? == id,
                     "committed redb capture lost"
                 );
+                let tx = db.0.begin_read()?;
+                let table = tx.open_table(redb::TableDefinition::<&str, &[u8]>::new("records"))?;
                 ensure!(
-                    db.graph("uncommitted").is_err(),
+                    table.get("graph:uncommitted")?.is_none(),
                     "uncommitted redb capture survived"
                 );
             } else {
@@ -331,8 +317,12 @@ async fn main() -> Result<()> {
                     db.graph(&id).await?.digest()? == id,
                     "committed Turso capture lost"
                 );
+                let mut rows = db
+                    .conn
+                    .query("SELECT id FROM snapshots WHERE id='uncommitted'", ())
+                    .await?;
                 ensure!(
-                    db.graph("uncommitted").await.is_err(),
+                    rows.next().await?.is_none(),
                     "uncommitted Turso capture survived"
                 );
             }

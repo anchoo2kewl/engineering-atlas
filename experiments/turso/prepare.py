@@ -12,14 +12,16 @@ MODEL = "BAAI/bge-small-en-v1.5"
 
 def embed_changed(model, texts, cache, signature):
     keys = [hashlib.sha256((signature + "\0" + text).encode()).hexdigest() for text in texts]
+    hits = sum(key in cache for key in keys)
     missing = dict.fromkeys(key for key in keys if key not in cache)
     text_by_key = dict(zip(keys, texts, strict=True))
-    for key, vector in zip(missing, model.embed([text_by_key[k] for k in missing], batch_size=64), strict=True):
-        cache[key] = vector.tolist()
+    if missing:
+        for key, vector in zip(missing, model.embed([text_by_key[k] for k in missing], batch_size=64), strict=True):
+            cache[key] = vector.tolist()
     vectors = [cache[key] for key in keys]
     if any(len(v) != 384 for v in vectors):
         raise ValueError("invalid cached embedding")
-    return vectors, len(missing)
+    return vectors, len(missing), hits
 
 def main():
     parser = argparse.ArgumentParser()
@@ -46,7 +48,7 @@ def main():
     cache_path = args.output / "vectors-cache.json"
     cache = json.loads(cache_path.read_text()) if cache_path.exists() else {}
     start = time.perf_counter()
-    vectors, changed = embed_changed(model, texts, cache, signature)
+    vectors, changed, hits = embed_changed(model, texts, cache, signature)
     elapsed = time.perf_counter() - start
     cache_path.write_text(json.dumps(cache)); cache_path.chmod(0o600)
     bundle = {"graph": sample, "documents": [{"node": n, "embedding": v}
@@ -55,7 +57,7 @@ def main():
     path.write_text(json.dumps(bundle)); path.chmod(0o600)
     metadata = {"model": MODEL, "dimensions": 384, "threads": args.threads,
         "documents": len(ranked), "embed_seconds": elapsed,
-        "prepared_documents_per_second": len(ranked)/elapsed, "unique_embeddings_per_second": changed/elapsed, "embedded_documents": changed, "cache_hits": len(ranked)-changed,
+        "prepared_documents_per_second": len(ranked)/elapsed, "unique_embeddings_per_second": changed/elapsed, "embedded_documents": changed, "cache_hits": hits, "deduplicated_documents": len(ranked)-hits-changed,
         "graph_sha256": hashlib.sha256(args.graph.read_bytes()).hexdigest(),
         "bundle_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
         "embedding_cache": "content and ONNX weight hash; model download excluded",

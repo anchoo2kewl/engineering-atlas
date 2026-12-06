@@ -1,5 +1,6 @@
 """Run release-built candidates. Keep inputs and raw output outside the public repo."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -30,26 +31,31 @@ def run_storage(binary, graph, root, runs):
                           if "maximum resident set size" in line)
             result["peak_rss_bytes"] = memory  # macOS time -l reports bytes.
             result["database_bytes"] = sum(p.stat().st_size for p in root.glob(database.name + "*") if p.is_file())
+            result["allocated_bytes"] = sum(p.stat().st_blocks*512 for p in root.glob(database.name + "*") if p.is_file())
             results.append(result)
             (root / "storage-raw.json").write_text(json.dumps(results, indent=2))
             # Release files after each run. Raw measurements remain available.
             for path in root.glob(database.name + "*"):
                 path.unlink()
     summary = {backend: {field: stats([r[field] for r in results if r["backend"] == backend])
-               for field in ["setup_ms", "import_ms", "update_ms", "reopen_verify_ms", "process_seconds", "peak_rss_bytes", "database_bytes"]}
+               for field in ["setup_ms", "import_ms", "update_ms", "reopen_verify_ms", "process_seconds", "peak_rss_bytes", "database_bytes", "allocated_bytes"]}
                for backend in ["redb", "turso"]}
     (root / "storage.json").write_text(json.dumps(summary, indent=2))
     return summary
 
+def validate_queries(data, queries):
+    projects = {n["id"]: n["evidence"]["source"] for n in data["graph"]["nodes"]}
+    if not queries or any(not q["expected"] or not set(q["expected"]) <= projects.keys() for q in queries):
+        raise ValueError("every expected ID must exist in the frozen sample")
+    if any(q.get("project") and any(projects[r] != q["project"] for r in q["expected"]) for q in queries):
+        raise ValueError("expected records must belong to the query project")
+    return set(projects)
+
 def run_search(binary, bundle, queries_path, root, runs):
     queries = json.loads(queries_path.read_text())
     data = json.loads(bundle.read_text())
-    ids = {n["id"] for n in data["graph"]["nodes"]}
-    if not queries or any(not q["expected"] or not set(q["expected"]) <= ids for q in queries):
-        raise ValueError("every expected ID must exist in the frozen sample")
+    ids = validate_queries(data, queries)
     projects = {n["id"]: n["evidence"]["source"] for n in data["graph"]["nodes"]}
-    if any(q.get("project") and any(projects[r] != q["project"] for r in q["expected"]) for q in queries):
-        raise ValueError("expected records must belong to the query project")
     model = TextEmbedding(model_name=MODEL, threads=4, cache_dir=str(bundle.parent / "model"))
     list(model.embed(["warm up"], batch_size=1))
     process = subprocess.Popen([str(binary), "search", str(bundle), str(root / "vectors.db")],
@@ -80,26 +86,33 @@ def run_search(binary, bundle, queries_path, root, runs):
                     vector = next(model.embed([q["question"]])).tolist() if mode != "text" else []
                     embedding_ms = (time.perf_counter()-start)*1000
                     result = request(mode, q, vector)
+                    end_to_end_ms = (time.perf_counter()-start)*1000
                     returned = result["ids"]
                     if len(returned) != len(set(returned)) or not set(returned) <= ids:
                         raise RuntimeError("invalid search results")
-                    if q.get("project") and any(n["evidence"]["source"] != q["project"]
-                            for n in data["graph"]["nodes"] if n["id"] in returned):
+                    if q.get("project") and any(projects[r] != q["project"] for r in returned):
                         raise RuntimeError("project boundary failed")
                     rank = next((j+1 for j, rid in enumerate(returned) if rid in q["expected"]), None)
                     rows.append({"run": i, "query": qi, "category": q["category"], "mode": mode,
                         "ids": returned, "hit_at_5": rank is not None, "reciprocal_rank": 1/rank if rank else 0,
                         "embedding_ms": embedding_ms, "retrieval_ms": result["retrieval_ms"],
-                        "end_to_end_ms": (time.perf_counter()-start)*1000})
+                        "end_to_end_ms": end_to_end_ms})
         # Verify that empty project selection produces no results in vector mode.
         empty = dict(queries[0], project="not-a-project")
         if request("vector", empty, next(model.embed([empty["question"]])).tolist())["ids"]:
             raise RuntimeError("unknown project returned records")
-    finally:
-        process.stdin.close()
-        code = process.wait(timeout=30)
-        if code:
-            raise RuntimeError(f"search process failed: {code}")
+    except BaseException:
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+        raise
+    process.stdin.close()
+    code = process.wait(timeout=30)
+    if code:
+        raise RuntimeError(f"search process failed: {code}")
     summary = {}
     for mode in ["text", "vector", "hybrid"]:
         selected = [r for r in rows if r["mode"] == mode]
@@ -125,12 +138,18 @@ def main():
     args = p.parse_args()
     if platform.system() != "Darwin":
         p.error("RSS collection currently requires macOS time -l")
+    if bool(args.bundle) != bool(args.queries) or not (args.graph or args.bundle):
+        p.error("supply --graph and/or both --bundle and --queries")
     if args.runs < 5:
         p.error("use at least five alternating runs")
     args.output.mkdir(mode=0o700, parents=True, exist_ok=False)
     meta = {"machine": platform.platform(), "cores": os.cpu_count(), "load": os.getloadavg(),
             "concurrency": 1, "query_cache": "warmed; new embedding computed for each vector/hybrid query",
-            "binary": str(args.binary.resolve())}
+            "binary": str(args.binary.resolve()),
+            "binary_sha256": hashlib.sha256(args.binary.read_bytes()).hexdigest(),
+            "inputs_sha256": {name: hashlib.sha256(path.read_bytes()).hexdigest()
+                              for name,path in [("graph",args.graph),("bundle",args.bundle),("queries",args.queries)] if path}}
+
     if args.graph:
         meta["storage"] = run_storage(args.binary.resolve(), args.graph.resolve(), args.output, args.runs)
     if args.bundle and args.queries:
