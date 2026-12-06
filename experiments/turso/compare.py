@@ -101,6 +101,10 @@ def run_search(binary, bundle, queries_path, root, runs):
         empty = dict(queries[0], project="not-a-project")
         if request("vector", empty, next(model.embed([empty["question"]])).tolist())["ids"]:
             raise RuntimeError("unknown project returned records")
+        process.stdin.close()
+        code = process.wait(timeout=30)
+        if code:
+            raise RuntimeError(f"search process failed: {code}")
     except BaseException:
         process.terminate()
         try:
@@ -109,10 +113,6 @@ def run_search(binary, bundle, queries_path, root, runs):
             process.kill()
             process.wait()
         raise
-    process.stdin.close()
-    code = process.wait(timeout=30)
-    if code:
-        raise RuntimeError(f"search process failed: {code}")
     summary = {}
     for mode in ["text", "vector", "hybrid"]:
         selected = [r for r in rows if r["mode"] == mode]
