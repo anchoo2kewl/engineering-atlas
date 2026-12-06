@@ -198,6 +198,7 @@ impl Evaluation {
         let read_connections = (0..8)
             .map(|_| candidate.db.connect())
             .collect::<std::result::Result<Vec<_>, _>>()?;
+        let permits = Semaphore::new(read_connections.len());
         let memory = MemorySearch::build(&bundle.documents)?;
         let text = Search::build(&bundle.graph, bundle.graph.digest()?)?
             .into_inner()
@@ -213,7 +214,7 @@ impl Evaluation {
             _candidate: candidate,
             read_pool: ReadPool {
                 free: Mutex::new(read_connections),
-                permits: Semaphore::new(8),
+                permits,
             },
             memory,
             token_hash: hash(token.as_bytes()),
@@ -513,7 +514,6 @@ mod tests {
         let docs: Vec<_> = graph
             .nodes
             .iter()
-            .take(5)
             .enumerate()
             .map(|(i, n)| {
                 let mut v = vec![0.0; 384];
@@ -529,10 +529,14 @@ mod tests {
         let candidate = Candidate::open(&dir.path().join("vectors.db")).await?;
         candidate.upsert(&docs).await?;
         for doc in &docs {
-            assert_eq!(
-                memory.search(&doc.embedding, "", 5)?,
-                candidate.search(&doc.embedding, "", 5).await?
-            );
+            for depth in [5, 20] {
+                for scope in ["", doc.node.evidence.source.as_str()] {
+                    assert_eq!(
+                        memory.search(&doc.embedding, scope, depth)?,
+                        candidate.search(&doc.embedding, scope, depth).await?
+                    );
+                }
+            }
         }
         assert!(memory.search(&docs[0].embedding, "missing", 5)?.is_empty());
         assert!(memory.search(&[0.0; 384], "", 5).is_err());

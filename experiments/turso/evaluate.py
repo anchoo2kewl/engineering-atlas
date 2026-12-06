@@ -144,7 +144,7 @@ def run(binary, bundle_path, question_path, output, rounds, manifest_path):
                 with ThreadPoolExecutor(max_workers=concurrency) as pool:
                     barrier=threading.Barrier(concurrency)
                     def warm_worker(_):
-                        query("hybrid",questions[0],phase);barrier.wait(timeout=30)
+                        query("hybrid",load_questions[0],phase);barrier.wait(timeout=30)
                     list(pool.map(warm_worker,range(concurrency)))
                     for iteration in range(rounds):
                         order=MODES[iteration%len(MODES):]+MODES[:iteration%len(MODES)]
@@ -155,7 +155,7 @@ def run(binary, bundle_path, question_path, output, rounds, manifest_path):
                             wall=time.perf_counter()-start
                             rows.append({"phase":phase,"mode":mode,"client_workers":concurrency,"round":iteration,"wall_seconds":wall,
                                 "requests":len(measured),"requests_per_second":len(measured)/wall,"queries":measured})
-        answerable=[q for q in questions if q["expected"]];summary={}
+        answerable=load_questions;summary={}
         lookup={(r["id"],r["mode"]):r for r in quality}
         for mode in MODES:
             positive=[lookup[(q["id"],mode)] for q in answerable]
