@@ -24,3 +24,15 @@ jobs:
           ATLAS_LISTEN=127.0.0.1:18473 ATLAS_DATABASE=/tmp/atlas-ci.redb target/debug/engineering-atlas serve > /tmp/atlas-ci.log 2>&1 &
           curl --silent --fail --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1:18473/health
           node tests/ui-smoke.cjs
+  turso-experiment:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: rustup update stable --no-self-update
+      - run: cargo fmt --manifest-path experiments/turso/Cargo.toml --check
+      - run: cargo clippy --locked --manifest-path experiments/turso/Cargo.toml --all-targets -- -D warnings
+      - run: cargo test --locked --manifest-path experiments/turso/Cargo.toml
+      - run: |
+          python3 -m venv /tmp/atlas-embedding-tests
+          /tmp/atlas-embedding-tests/bin/pip install -r experiments/turso/requirements.txt
+          /tmp/atlas-embedding-tests/bin/python -m unittest discover -s experiments/turso -p 'test_*.py'

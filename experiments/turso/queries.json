@@ -1,0 +1,14 @@
+[
+ {"question":"Access control", "expected":["guide-2","identity"], "category":"exact"},
+ {"question":"Search index", "expected":["index","search"], "category":"exact"},
+ {"question":"Contract tests", "expected":["contracts"], "category":"exact"},
+ {"question":"Event pipeline", "expected":["event"], "category":"exact"},
+ {"question":"Product store", "expected":["db","guide-4"], "category":"exact"},
+ {"question":"Index worker", "expected":["worker"], "category":"exact"},
+ {"question":"Can another customer see my workspace?", "expected":["security","guide-2","guide-5"], "category":"paraphrase"},
+ {"question":"Which part decides whether someone has permission?", "expected":["identity","guide-2","gateway"], "category":"paraphrase"},
+ {"question":"Where do changes wait before the search catalogue refreshes?", "expected":["worker","event","index"], "category":"paraphrase"},
+ {"question":"Where are the durable customer records kept?", "expected":["db","guide-4"], "category":"paraphrase"},
+ {"question":"How can colleagues discover useful information?", "expected":["discovery","guide-3","guide-6","search"], "category":"paraphrase"},
+ {"question":"What verifies that tenant boundaries remain intact?", "expected":["contracts","security","guide-5"], "category":"paraphrase"}
+]

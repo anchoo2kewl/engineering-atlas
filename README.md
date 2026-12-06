@@ -126,3 +126,7 @@ This release targets a bounded company pilot. It makes no whole-enterprise scale
 On Unix, send `SIGUSR1` to the service to create an online, transaction-consistent backup. It writes every record to a new redb file and atomically replaces `<database filename>.snapshot.redb` beside the primary database. A backup reader sees a complete old or new file. The supplied systemd timer requests this backup daily.
 
 Include that snapshot and the private configuration/credential directory in your encrypted backup system. Do not copy the active database while it changes. To restore, stop the service, preserve its current database, replace it with a saved snapshot, and start the service. Verify the active revision and member access after restore.
+
+## Turso comparison
+
+An isolated [Turso experiment](experiments/turso/README.md) compares snapshot storage, local vector search, hybrid search, and collector sync. It does not change the portal database or require model provider keys.
