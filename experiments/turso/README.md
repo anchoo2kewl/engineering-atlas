@@ -52,3 +52,20 @@ experiments/turso/target/release/atlas-turso-experiment recover turso /tmp/atlas
 This is a process-exit check. It is not a power-loss or disk-failure test. Keep production backup and restore checks in place.
 
 Sources: [Turso Rust SDK](https://docs.turso.tech/sdk/rust/quickstart), [vector search](https://docs.turso.tech/guides/vector-search), [local sync server](https://docs.turso.tech/sync/local-sync-server).
+
+## Held-out HTTP evaluation
+
+The [larger evaluation](../../docs/HYBRID_EVALUATION.md) uses a separate question author and compares text, Turso vectors, in-memory vectors, and both fixed hybrid paths. It separates precomputed-vector HTTP tests from fresh-embedding client tests. Each phase uses one and eight warmed client workers over five rounds.
+
+Use the existing embedding bundle format. The question fixture is a JSON list with unique `id`, `question`, `project`, `category`, `expected`, `rationale`, and `require_all` fields. Categories are `exact`, `paraphrase`, `cross_component`, `release`, `unanswerable`, and `boundary`. Cross-component cases must require at least two records. Negative cases have no expected records. Boundary cases must name a missing project.
+
+Freeze a manifest before testing. It contains `records`, `questions`, `answerable`, `bundle_sha256`, and `questions_sha256`. The SHA-256 fields identify the exact input bytes. Keep the manifest, questions, bundle, and raw outputs outside this repository.
+
+```sh
+/tmp/atlas-turso-python/bin/python experiments/turso/evaluate.py \
+  experiments/turso/target/release/atlas-turso-experiment \
+  /private/path/bundle.json /private/path/questions.json /private/path/results \
+  --manifest /private/path/manifest.json
+```
+
+The server binds to a random loopback port. The parent passes a fresh token through stdin. Direct HTTP connections bypass proxy settings. The token is not a model key and is never written to the report. All results are read-only. The server stops when the evaluation exits.

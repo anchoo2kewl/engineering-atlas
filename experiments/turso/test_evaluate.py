@@ -1,7 +1,7 @@
 import unittest
 import hashlib
 import json
-from evaluate import paired_bootstrap, scores, validate, check_manifest
+from evaluate import paired_bootstrap, scores, validate, check_manifest, parity_questions
 
 class EvaluationTests(unittest.TestCase):
     def test_multi_record_scores_require_both_records(self):
@@ -14,6 +14,9 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(paired_bootstrap([0,1],[0,1])["difference"],0)
         self.assertEqual(paired_bootstrap([0,0],[1,1])["lower_95"],1)
         with self.assertRaises(ValueError):paired_bootstrap([],[])
+    def test_parity_excludes_any_actual_missing_scope(self):
+        questions=[{"id":"a","project":"known","category":"unanswerable"},{"id":"b","project":"missing","category":"unanswerable"},{"id":"c","project":"","category":"exact"}]
+        self.assertEqual([q["id"] for q in parity_questions(questions,{"node":"known"})],["a","c"])
     def test_manifest_hashes_the_bytes_that_are_consumed(self):
         bundle={"documents":[{}]};questions=[{"expected":["a"]}]
         b=json.dumps(bundle).encode();q=json.dumps(questions).encode()
@@ -31,5 +34,6 @@ class EvaluationTests(unittest.TestCase):
         with self.assertRaises(ValueError):validate(bundle,[dict(q,category="unanswerable")])
         with self.assertRaises(ValueError):validate(bundle,[dict(q,expected=[],category="boundary",project="")])
         with self.assertRaises(ValueError):validate(bundle,[q,q])
+        with self.assertRaises(ValueError):validate(bundle,[dict(q,project=None)])
 
 if __name__=="__main__":unittest.main()

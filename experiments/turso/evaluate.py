@@ -46,6 +46,8 @@ def validate(bundle, questions):
     for q in questions:
         if not q["question"].strip() or len(q["question"].encode())>2000:
             raise ValueError("invalid question")
+        if not isinstance(q.get("project",""),str):
+            raise ValueError("project must be a string")
         expected = q["expected"]
         if q["category"] in {"boundary","unanswerable"} and expected:
             raise ValueError("negative questions must have no expected records")
@@ -60,6 +62,10 @@ def validate(bundle, questions):
         if q["category"] not in {"boundary", "unanswerable"} and not expected:
             raise ValueError("answerable question needs expected records")
     return projects
+
+def parity_questions(questions, projects):
+    existing=set(projects.values())
+    return [q for q in questions if not q.get("project") or q["project"] in existing]
 
 def check_manifest(manifest, bundle_bytes, question_bytes, bundle, questions):
     counts={"records":len(bundle["documents"]),"questions":len(questions),
@@ -127,11 +133,12 @@ def run(binary, bundle_path, question_path, output, rounds, manifest_path):
         quality=[query(mode,q,"http") for q in questions for mode in MODES]
         (output/"quality-raw.json").write_text(json.dumps(quality,indent=2))
         parity={}
-        nonempty=[q for q in questions if q["category"]!="boundary"]
+        nonempty=parity_questions(questions,projects)
         for depth in [5,20]:
             pairs=[(request(url,"vector",q,vectors[q["id"]],depth)["ids"],request(url,"memory",q,vectors[q["id"]],depth)["ids"]) for q in nonempty]
             parity[str(depth)]={"questions":len(pairs),"ordered_equal":sum(a==b for a,b in pairs),"set_equal":sum(set(a)==set(b) for a,b in pairs),
                 "mean_jaccard":statistics.mean(len(set(a)&set(b))/len(set(a)|set(b)) if a or b else 1.0 for a,b in pairs),"excluded_empty_scopes":len(questions)-len(nonempty)}
+        load_questions=[q for q in questions if q["expected"]]
         for phase in ["http","client_embedding"]:
             for concurrency in [1,8]:
                 with ThreadPoolExecutor(max_workers=concurrency) as pool:
@@ -141,12 +148,12 @@ def run(binary, bundle_path, question_path, output, rounds, manifest_path):
                     list(pool.map(warm_worker,range(concurrency)))
                     for iteration in range(rounds):
                         order=MODES[iteration%len(MODES):]+MODES[:iteration%len(MODES)]
-                        work=list(questions);random.Random(20261206+iteration).shuffle(work)
+                        work=list(load_questions);random.Random(20261206+iteration).shuffle(work)
                         for mode in order:
                             start=time.perf_counter()
                             measured=list(pool.map(lambda q:query(mode,q,phase),work))
                             wall=time.perf_counter()-start
-                            rows.append({"phase":phase,"mode":mode,"concurrency":concurrency,"round":iteration,"wall_seconds":wall,
+                            rows.append({"phase":phase,"mode":mode,"client_workers":concurrency,"round":iteration,"wall_seconds":wall,
                                 "requests":len(measured),"requests_per_second":len(measured)/wall,"queries":measured})
         answerable=[q for q in questions if q["expected"]];summary={}
         lookup={(r["id"],r["mode"]):r for r in quality}
@@ -161,7 +168,7 @@ def run(binary, bundle_path, question_path, output, rounds, manifest_path):
             for phase in ["http","client_embedding"]:
                 summary[mode]["latency"][phase]={}
                 for concurrency in [1,8]:
-                    trials=[r for r in rows if r["mode"]==mode and r["concurrency"]==concurrency and r["phase"]==phase]
+                    trials=[r for r in rows if r["mode"]==mode and r["client_workers"]==concurrency and r["phase"]==phase]
                     summary[mode]["latency"][phase][str(concurrency)]={"round_median_ms":interval([statistics.median(q["end_to_end_ms"] for q in r["queries"]) for r in trials]),
                         "round_p95_ms":interval([interval([q["end_to_end_ms"] for q in r["queries"]])["p95"] for r in trials]),
                         "requests_per_second":interval([r["requests_per_second"] for r in trials]),
@@ -171,7 +178,9 @@ def run(binary, bundle_path, question_path, output, rounds, manifest_path):
         if hashlib.sha256(binary.read_bytes()).hexdigest()!=binary_hash:raise RuntimeError("binary changed during run")
         report={"documents":len(projects),"answerable_questions":len(answerable),"questions":len(questions),"rounds":rounds,"errors":0,
             "summary":summary,"paired_hit_vs_text":paired,"vector_memory_parity":parity,"inputs_sha256":{"binary":binary_hash,**hashes},
-            "machine_cores":os.cpu_count(),"load_at_end":os.getloadavg(),"http_settings":"persistent direct loopback connections; eight reused SQL read connections"}
+            "machine_cores":os.cpu_count(),"load_at_end":os.getloadavg(),"http_settings":"persistent direct loopback connections; eight reused SQL read connections",
+            "load_questions":len(load_questions),
+            "concurrency_semantics":"client_workers; http replays vectors, client_embedding also runs inference before each request"}
         (output/"report.json").write_text(json.dumps(report,indent=2));(output/"latency-raw.json").write_text(json.dumps(rows))
         print(json.dumps({k:v for k,v in report.items() if k!="inputs_sha256"},indent=2))
     finally:

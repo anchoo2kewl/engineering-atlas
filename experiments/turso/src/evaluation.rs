@@ -2,8 +2,10 @@ use crate::{Candidate, Document, fuse, validate_vector};
 use anyhow::{Context, Result, ensure};
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, State},
-    http::{HeaderMap, StatusCode},
+    extract::{DefaultBodyLimit, Request, State},
+    http::StatusCode,
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
     routing::post,
 };
 use engineering_atlas::{
@@ -14,12 +16,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::{Arc, Mutex},
     time::Instant,
 };
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 pub struct MemorySearch {
     rows: Vec<(String, String, Vec<f32>, f64)>,
@@ -108,11 +108,62 @@ pub struct EvaluationBundle {
     pub documents: Vec<Document>,
 }
 
+struct ReadPool {
+    free: Mutex<Vec<turso::Connection>>,
+    permits: Semaphore,
+}
+struct ReadLease<'a> {
+    connection: Option<turso::Connection>,
+    pool: &'a ReadPool,
+    _permit: SemaphorePermit<'a>,
+}
+impl ReadPool {
+    async fn take(&self) -> Result<ReadLease<'_>> {
+        let permit = self.permits.acquire().await?;
+        let connection = self
+            .free
+            .lock()
+            .map_err(|_| anyhow::anyhow!("read pool poisoned"))?
+            .pop()
+            .context("read connection missing")?;
+        Ok(ReadLease {
+            connection: Some(connection),
+            pool: self,
+            _permit: permit,
+        })
+    }
+}
+impl Drop for ReadLease<'_> {
+    fn drop(&mut self) {
+        if let Some(connection) = self.connection.take() {
+            self.pool
+                .free
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(connection);
+        }
+    }
+}
+impl Query {
+    fn validate(&self) -> Result<()> {
+        ensure!(
+            !self.question.trim().is_empty()
+                && self.question.len() <= 2000
+                && self.project.len() <= 200,
+            "invalid query size"
+        );
+        ensure!([5, 20].contains(&self.depth), "use depth five or twenty");
+        if !matches!(self.mode, Mode::Text) {
+            validate_vector(&self.embedding)?;
+        }
+        Ok(())
+    }
+}
+
 pub struct Evaluation {
     text: Search,
     _candidate: Candidate,
-    read_connections: Vec<tokio::sync::Mutex<turso::Connection>>,
-    next_connection: AtomicUsize,
+    read_pool: ReadPool,
     memory: MemorySearch,
     token_hash: String,
     projects: HashMap<String, String>,
@@ -145,7 +196,7 @@ impl Evaluation {
             "incomplete vector import"
         );
         let read_connections = (0..8)
-            .map(|_| candidate.db.connect().map(tokio::sync::Mutex::new))
+            .map(|_| candidate.db.connect())
             .collect::<std::result::Result<Vec<_>, _>>()?;
         let memory = MemorySearch::build(&bundle.documents)?;
         let text = Search::build(&bundle.graph, bundle.graph.digest()?)?
@@ -160,19 +211,17 @@ impl Evaluation {
         Ok(Self {
             text,
             _candidate: candidate,
-            read_connections,
-            next_connection: AtomicUsize::new(0),
+            read_pool: ReadPool {
+                free: Mutex::new(read_connections),
+                permits: Semaphore::new(8),
+            },
             memory,
             token_hash: hash(token.as_bytes()),
             projects,
         })
     }
     pub async fn search(&self, q: Query) -> Result<Value> {
-        ensure!(
-            !q.question.trim().is_empty() && q.question.len() <= 2000 && q.project.len() <= 200,
-            "invalid query size"
-        );
-        ensure!([5, 20].contains(&q.depth), "use depth five or twenty");
+        q.validate()?;
         let start = Instant::now();
         let ids = match q.mode {
             Mode::Text => self
@@ -185,21 +234,20 @@ impl Evaluation {
                 q.depth,
             ),
             Mode::Vector | Mode::Hybrid => {
-                // Eight read connections cover the evaluated maximum concurrency.
-                let index = self.next_connection.fetch_add(1, Ordering::Relaxed)
-                    % self.read_connections.len();
-                let conn = self.read_connections[index].lock().await;
-                let vector = crate::vector_query(
-                    &conn,
-                    &q.embedding,
-                    &q.project,
-                    if matches!(q.mode, Mode::Hybrid) {
-                        20
-                    } else {
-                        q.depth
-                    },
-                )
-                .await?;
+                let vector = {
+                    let lease = self.read_pool.take().await?;
+                    crate::vector_query(
+                        lease.connection.as_ref().expect("active read lease"),
+                        &q.embedding,
+                        &q.project,
+                        if matches!(q.mode, Mode::Hybrid) {
+                            20
+                        } else {
+                            q.depth
+                        },
+                    )
+                    .await?
+                };
                 if matches!(q.mode, Mode::Hybrid) {
                     fuse(
                         &self.text.query_in_project(&q.question, &q.project, 20)?,
@@ -224,29 +272,35 @@ impl Evaluation {
     pub fn router(self: Arc<Self>) -> Router {
         Router::new()
             .route("/search", post(search))
+            .route_layer(middleware::from_fn_with_state(self.clone(), authorize))
             .layer(DefaultBodyLimit::max(16384))
             .with_state(self)
     }
 }
-async fn search(
-    State(state): State<Arc<Evaluation>>,
-    headers: HeaderMap,
-    Json(query): Json<Query>,
-) -> Result<Json<Value>, (StatusCode, &'static str)> {
-    let token = headers
+async fn authorize(State(state): State<Arc<Evaluation>>, request: Request, next: Next) -> Response {
+    let token = request
+        .headers()
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "));
-    if headers.contains_key("origin")
+    if request.headers().contains_key("origin")
         || !token.is_some_and(|t| hash(t.as_bytes()) == state.token_hash)
     {
-        return Err((StatusCode::UNAUTHORIZED, "evaluation token required"));
+        return (StatusCode::UNAUTHORIZED, "evaluation token required").into_response();
     }
-    state
-        .search(query)
-        .await
-        .map(Json)
-        .map_err(|_| (StatusCode::BAD_REQUEST, "evaluation query failed"))
+    next.run(request).await
+}
+async fn search(
+    State(state): State<Arc<Evaluation>>,
+    Json(query): Json<Query>,
+) -> Result<Json<Value>, (StatusCode, &'static str)> {
+    query
+        .validate()
+        .map_err(|_| (StatusCode::BAD_REQUEST, "invalid evaluation query"))?;
+    state.search(query).await.map(Json).map_err(|error| {
+        eprintln!("evaluation query failed: {error:#}");
+        (StatusCode::INTERNAL_SERVER_ERROR, "evaluation query failed")
+    })
 }
 
 pub async fn serve(bundle: &str, path: &std::path::Path, token: &str) -> Result<()> {
@@ -271,6 +325,41 @@ mod tests {
     use super::*;
     use axum::{body::Body, http::Request};
     use tower::ServiceExt;
+    #[tokio::test]
+    async fn read_lease_returns_after_error_and_cancellation() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let candidate = Candidate::open(&dir.path().join("lease.db")).await?;
+        let pool = Arc::new(ReadPool {
+            free: Mutex::new(vec![candidate.db.connect()?]),
+            permits: Semaphore::new(1),
+        });
+        {
+            let lease = pool.take().await?;
+            assert!(
+                lease
+                    .connection
+                    .as_ref()
+                    .unwrap()
+                    .query("SELECT * FROM absent_table", ())
+                    .await
+                    .is_err()
+            );
+        }
+        assert_eq!(pool.permits.available_permits(), 1);
+        let (sent, received) = tokio::sync::oneshot::channel();
+        let copy = pool.clone();
+        let job = tokio::spawn(async move {
+            let _lease = copy.take().await.unwrap();
+            sent.send(()).unwrap();
+            std::future::pending::<()>().await;
+        });
+        received.await?;
+        job.abort();
+        assert!(job.await.unwrap_err().is_cancelled());
+        assert_eq!(pool.permits.available_permits(), 1);
+        assert_eq!(pool.free.lock().unwrap().len(), 1);
+        Ok(())
+    }
     #[tokio::test]
     async fn http_auth_modes_bounds_and_parallel_reads() -> Result<()> {
         let graph: Graph = serde_json::from_str(include_str!("../../../examples/demo.json"))?;
@@ -300,7 +389,18 @@ mod tests {
             )
             .await?,
         );
+        let state_copy = state.clone();
         let app = state.router();
+        let malformed = Request::builder()
+            .method("POST")
+            .uri("/search")
+            .header("content-type", "text/plain")
+            .header("origin", "https://outside.example")
+            .body(Body::from("not JSON"))?;
+        assert_eq!(
+            app.clone().oneshot(malformed).await?.status(),
+            StatusCode::UNAUTHORIZED
+        );
         let mut vector = vec![0.0; 384];
         vector[0] = 1.0;
         let request = |mode: &str, auth: bool, origin: bool, embedding: &[f32], project: &str| {
@@ -374,6 +474,17 @@ mod tests {
                 first = Some(ids);
             }
         }
+        state_copy
+            ._candidate
+            .conn
+            .execute("DROP TABLE documents", ())
+            .await?;
+        assert_eq!(
+            app.oneshot(request("vector", true, false, &vector, ""))
+                .await?
+                .status(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
         Ok(())
     }
     #[tokio::test]

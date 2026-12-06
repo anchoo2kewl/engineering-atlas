@@ -130,3 +130,5 @@ Include that snapshot and the private configuration/credential directory in your
 ## Turso comparison
 
 An isolated [Turso experiment](experiments/turso/README.md) compares snapshot storage, local vector search, hybrid search, and collector sync. It does not change the portal database or require model provider keys.
+
+The [held-out hybrid evaluation](docs/HYBRID_EVALUATION.md) expands the comparison to source-based questions, exact in-memory vectors, and local HTTP query costs.
