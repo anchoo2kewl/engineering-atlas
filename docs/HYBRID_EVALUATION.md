@@ -49,7 +49,9 @@ The second phase computed a fresh local query embedding before each vector or hy
 | Turso hybrid | 8.29 ms | 28.59 ms |
 | In-memory hybrid | 6.31 ms | 19.76 ms |
 
-These are local query costs, not production capacity measurements. They exclude TLS, SSO, WAN traffic, model startup, and answer generation. The host was a shared 12-core Mac. A diagnostic run with a new SQL connection per request was excluded from these results. A separate profile run is also excluded. That profile showed exact-scan and cosine work in the backend. Client inference was measured separately. These observations do not establish a single production bottleneck.
+Across the five HTTP rounds, the one-worker median ranges were 0.290–0.310 ms for text, 3.277–3.689 ms for Turso hybrid, and 0.960–0.985 ms for in-memory hybrid. With eight workers, the ranges were 0.807–0.972 ms, 12.798–18.477 ms, and 2.140–2.405 ms respectively.
+
+All 6,000 measured result lists matched the quality pass, including concurrent fresh inference. These are local query costs, not production capacity measurements. They exclude TLS, SSO, WAN traffic, model startup, and answer generation. The host was a shared 12-core Mac. A diagnostic run with a new SQL connection per request was excluded from these results. A separate profile run is also excluded. That profile showed exact-scan and cosine work in the backend. Client inference was measured separately. These observations do not establish a single production bottleneck.
 
 ## Limits and next decision
 

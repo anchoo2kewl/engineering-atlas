@@ -329,6 +329,10 @@ mod tests {
     async fn read_lease_returns_after_error_and_cancellation() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let candidate = Candidate::open(&dir.path().join("lease.db")).await?;
+        candidate
+            .conn
+            .execute("INSERT INTO settings VALUES ('one','1'),('two','2')", ())
+            .await?;
         let pool = Arc::new(ReadPool {
             free: Mutex::new(vec![candidate.db.connect()?]),
             permits: Semaphore::new(1),
@@ -349,7 +353,15 @@ mod tests {
         let (sent, received) = tokio::sync::oneshot::channel();
         let copy = pool.clone();
         let job = tokio::spawn(async move {
-            let _lease = copy.take().await.unwrap();
+            let lease = copy.take().await.unwrap();
+            let mut rows = lease
+                .connection
+                .as_ref()
+                .unwrap()
+                .query("SELECT id FROM settings ORDER BY id", ())
+                .await
+                .unwrap();
+            assert!(rows.next().await.unwrap().is_some());
             sent.send(()).unwrap();
             std::future::pending::<()>().await;
         });
@@ -358,6 +370,14 @@ mod tests {
         assert!(job.await.unwrap_err().is_cancelled());
         assert_eq!(pool.permits.available_permits(), 1);
         assert_eq!(pool.free.lock().unwrap().len(), 1);
+        let lease = pool.take().await?;
+        let mut rows = lease
+            .connection
+            .as_ref()
+            .unwrap()
+            .query("SELECT COUNT(*) FROM settings", ())
+            .await?;
+        assert_eq!(rows.next().await?.unwrap().get::<i64>(0)?, 2);
         Ok(())
     }
     #[tokio::test]
